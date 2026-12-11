@@ -83,7 +83,7 @@ export function coverageGaps(slots, base) {
 }
 const weekly=(code,day)=>code==='F'||code==='FA'||(code==='FH'&&dow(day)===0);
 const priority = (state,day)=>{const earliest=date(day,-30);return state.debts.find(h=>h<day&&h>=earliest);};
-export const rotationVersion=8;
+export const rotationVersion=9;
 const initial=()=>({work:0,rest:0,holidayRest:false,sundays:0,holidays:0,regular:0,mask:0,priorMask:0,debts:[],weekKnown:0,exempt:0});
 function advance(s,code,day,h,source,strict=true) {
   const weekday=dow(day), regular=weekly(code,day);
@@ -277,7 +277,7 @@ export function generate(config,history={}) {
   const optionsFor=(p,i,s,day,h,absence)=>{
     const weekday=dow(day);
     const raw=absence?[absence]:h?.open===false?[p.temp?'N':'FH']:p.temp?['N',...(weekday===0&&s.sundays>=3?[]:['T'])]:[
-      ...((weekday===0&&(allSundays||s.sundays>=(p.twoSundays?2:1)))?[]:['T']),
+      ...(weekday===0&&allSundays?[]:['T']),
       ...(h?['FH']:noOff.includes(weekday)?[]:['F',...(priority(s,day)?['FC']:[])])
     ];
     return raw.filter(code=>(!requests.get(day)?.[i]||code==='T')&&(p.temp||advance(s,code,day,h,code==='FC'?priority(s,day):undefined)));
@@ -310,7 +310,7 @@ export function generate(config,history={}) {
       }
       const available=people.filter((_,i)=>!fixed[i]).length;
       const eligible=people.filter((p,i)=>!p.temp&&!fixed[i]).length;
-      const additional=Math.max(0,Math.min(eligible,available-4));
+      const additional=Math.max(0,Math.min(eligible,available-4,3-forcedOff));
       const regular=forcedOff+additional;
       capacity.regular+=regular;
       capacity.preferred+=dayOfWeek===6?regular:Math.max(forcedOff,Math.min(2,regular));
@@ -330,17 +330,17 @@ export function generate(config,history={}) {
       const codes=[];
       const preferWeekendOff=!closed&&(weekday===0||weekday===6);
       function visit(i,workers,regularOff,contractors,scheduledOff){
-        if(workers>cap)return;
+        if(workers>cap||(!closed&&scheduledOff>3))return;
         if(i<people.length){
           for(const code of options[i]){
             codes[i]=code;
-            const countsAsOff=code==='F'||code==='FA'||code==='FC'||(preferWeekendOff&&code==='FH');
+            const countsAsOff=['F','FA','FC','FH'].includes(code);
             visit(i+1,workers+(code==='T'),regularOff+(!people[i].temp&&code!=='T'),
               contractors+(people[i].temp&&code==='T'),scheduledOff+Number(countsAsOff));
           }
           return;
         }
-        if(contractors>regularOff)return;
+        if(contractors>regularOff||(!closed&&scheduledOff<2))return;
         const target=closed?0:cap===4?4:Math.max(4,workers);
         if(requested.length&&(!compatibleTargets.has(target)||requested.length>workers))return;
         const states=people.map((p,j)=>{
@@ -377,6 +377,9 @@ export function generate(config,history={}) {
         for(let j=0;j<people.length;j++){
           const code=codes[j],s=states[j];
           if(!people[j].temp&&s.rest>1)consecutiveOff++;
+          if(weekday===0&&!people[j].temp&&code==='T'&&s.sundays>(people[j].twoSundays?2:1)){
+            score+=40*s.sundays;
+          }
           if(old[j]&&old[j].code!==code)score+=18;
           if(weekly(code,day)&&(s.priorMask&(1<<weekday)))score+=3;
           if(code==='F'&&weekday<6)score+=(weekday+2*j)%5*0.09;
@@ -407,7 +410,7 @@ export function generate(config,history={}) {
       visit(0,0,0,0,0);
     }
     if(!next.length&&requested.length)throw Error(`${br(day)}: não foi possível encaixar os horários específicos dos entregadores com as vagas e regras do dia. Revise os horários cadastrados.`);
-    if(!next.length)throw Error(`Em ${br(day)}, a busca não encontrou uma combinação que respeite folgas, ausências e limites consecutivos. Revise as restrições ou acrescente cobertura.`);
+    if(!next.length)throw Error(`Em ${br(day)}, a busca não encontrou uma combinação que respeite a regra de 2 a 3 folgas por dia de expediente e as demais restrições. Revise as folgas agendadas, as ausências e as configurações de domingo.`);
     // Give coverage and compensation deadlines priority over the distribution preferences.
     next.sort((x,y)=>x.expectedShortage-y.expectedShortage||x.shortage-y.shortage||
       x.missed-y.missed||x.weekendDeviation-y.weekendDeviation||x.expectedWeekdayExcess-y.expectedWeekdayExcess||
