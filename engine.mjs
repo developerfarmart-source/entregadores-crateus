@@ -1,15 +1,26 @@
 export const motos = ['CG VERMELHA – SBG4A74','CG PRETA – PON5B20','CG PRETA – PNG7942','POP – SBH1J40'];
-const a='07:00 11:00 15:00 19:00', b='08:00 12:00 16:00 20:00', c='11:00 15:00 19:00 23:00', d='12:00 16:00 19:00 23:00', e='13:00 17:00 19:00 23:00';
-const special = end => [['07:30 11:30 15:30 19:30',0],[b,1],['11:00 15:00 '+end,2],['12:00 16:00 '+end,3]];
+const a='07:00 11:00 15:00 19:00', c='11:00 15:00 19:00 23:00', d='12:00 16:00 19:00 23:00', e='13:00 17:00 19:00 23:00';
+const four = [
+  ['07:00 11:00 13:00 17:00',0],
+  ['08:30 12:30 14:30 18:30',1],
+  ['13:00 17:00 18:30 22:30',2],
+  ['12:30 16:30 18:30 22:30',3]
+];
 export const templates = Object.fromEntries(Object.entries({
-  holiday:special('18:00 22:00'), weekend:special('18:30 22:30'),
-  4:[[a,0],[b,1],[c,0],[d,2]],
-  5:[[a,0],['08:00 12:00 15:00 19:00',2],[c,0],[d,3],[e,1]],
+  holiday:four, weekend:four, 4:four,
+  5:[
+    ['07:00 11:00 13:00 17:00',0],
+    ['08:00 12:00 14:00 18:00',1,2],
+    ['10:00 14:00 16:00 20:00',2,1],
+    ['12:00 16:00 18:00 22:00',1,2],
+    ['12:30 16:30 18:30 22:30',3]
+  ],
   6:[[a,0],[a,1],['09:00 13:00 17:00 21:00',2],[c,0],[c,1],[e,3]],
   7:[[a,0],[a,1],[a,2],[c,0],[c,1],[c,2],[d,3]]
-}).map(([key, rows])=>[key, rows.map(([hours,moto],index)=>{
+}).map(([key, rows])=>[key, rows.map(([hours,firstMoto,secondMoto=firstMoto],index)=>{
   const [s1,e1,s2,e2]=hours.split(' ');
-  return {slot:index,hours:`${s1} às ${e1} / ${s2} às ${e2}`,moto:motos[moto], intervals:[[s1,e1],[s2,e2]]};
+  const bikes=[motos[firstMoto],motos[secondMoto]];
+  return {slot:index,hours:`${s1} às ${e1} / ${s2} às ${e2}`,moto:[...new Set(bikes)].join(' / '), bikes, intervals:[[s1,e1],[s2,e2]]};
 })]));
 export const date = (iso,n=0)=>new Date(Date.parse(iso+'T00:00:00Z')+n*86400000).toISOString().slice(0,10);
 export const dow = iso=>new Date(iso+'T00:00:00Z').getUTCDay();
@@ -52,10 +63,13 @@ function fitsHours(slots,requested){
 export function fleetIssues(slots) {
   const issues=[];
   for(let i=0;i<slots.length;i++) for(let j=i+1;j<slots.length;j++){
-    if(slots[i].moto!==slots[j].moto)continue;
-    for(const [start,end] of slots[i].intervals)for(const [otherStart,otherEnd] of slots[j].intervals){
-      if(start<otherEnd&&otherStart<end)issues.push({conflict:true,text:`${slots[i].moto}: sobreposição ${start>otherStart?start:otherStart}–${end<otherEnd?end:otherEnd}.`});
-      else if(end===otherStart||otherEnd===start)issues.push({conflict:false,text:`${slots[i].moto}: troca imediata às ${end===otherStart?end:otherEnd}, sem margem.`});
+    for(const [block,[start,end]] of slots[i].intervals.entries()){
+      const bike=slots[i].bikes?.[block]??slots[i].moto;
+      for(const [otherBlock,[otherStart,otherEnd]] of slots[j].intervals.entries()){
+        if(bike!==(slots[j].bikes?.[otherBlock]??slots[j].moto))continue;
+      if(start<otherEnd&&otherStart<end)issues.push({conflict:true,text:`${bike}: sobreposição ${start>otherStart?start:otherStart}–${end<otherEnd?end:otherEnd}.`});
+      else if(end===otherStart||otherEnd===start)issues.push({conflict:false,text:`${bike}: troca imediata às ${end===otherStart?end:otherEnd}, sem margem.`});
+    }
     }
   }
   return issues;
@@ -108,7 +122,7 @@ function rememberHours(rotation,day,hours){
     rotation.set(period,counts);
   }
 }
-const closingTime=(day,holiday)=>templates[holiday?'holiday':[0,6].includes(dow(day))?'weekend':4].at(-1).intervals[1][1];
+const closingTime=slots=>slots.map(slot=>slot.hours?.split(' ').at(-1)??'').sort().at(-1);
 const closes=(shift,finish)=>Boolean(shift?.hours?.endsWith(finish));
 
 function availableSlots(base,count,requested){
@@ -202,7 +216,7 @@ function balanceMonthlyHours(records,keys,rotation){
   const indexByKey=new Map(keys.map((key,i)=>[key,i]));
   const daysWithWorkers=Object.entries(records).map(([day,record])=>({
     month:day.slice(0,7),
-    finish:closingTime(day,record.holiday),
+    finish:closingTime(Object.values(record.cells).filter(cell=>cell.code==='T')),
     working:Object.keys(record.cells).filter(key=>record.cells[key].code==='T'&&!record.cells[key].fixedHours),
     cells:record.cells
   }));
@@ -412,7 +426,7 @@ export function generate(config,history={}) {
   const alerts=[], records={}, rotation=people.map(()=>new Map()), closingHistory=people.map(()=>new Set());
   for(const day of pastDays.filter(d=>d>=date(start,-37))){
     const record=history[day];
-    const finish=closingTime(day,record.holiday);
+    const finish=closingTime(Object.values(record.cells).filter(cell=>cell.code==='T'));
     for(const [i,key] of keys.entries()){
       const cell=record.cells[key];
       if(cell?.code!=='T')continue;
@@ -425,7 +439,7 @@ export function generate(config,history={}) {
     const base=templateFor(h,specialDay,target);
     const fixedHours=requests.get(day)??[];
     const available=availableSlots(base,working.length,fixedHours.filter(Boolean));
-    const finish=closingTime(day,h);
+    const finish=closingTime(base);
     const count=available.filter(slot=>closes(slot,finish)).length;
     const fixedClosers=working.reduce((mask,i)=>fixedHours[i]?.endsWith(finish)?mask|(1<<i):mask,0);
     const closingEligible=working.filter(i=>!fixedHours[i]||fixedHours[i].endsWith(finish));
