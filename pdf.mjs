@@ -161,7 +161,7 @@ export function makeGradePdf(result){
     const columns=[138,...dates.map(()=>(width-48-138)/dates.length)];
     for(let j=0;j<people.length;j+=peoplePerPage){
       const rows=people.slice(j,j+peoplePerPage).map(person=>[
-        {lines:[person.name,person.temp?'Terceirizado':'Titular']},
+        {lines:[person.name,'Entregador']},
         ...dates.map(([,record],index)=>{
           const cell=record.cells[person.name.trim().toLocaleLowerCase('pt-BR')];
           if(!cell)return {text:'—',color:colors[index]};
