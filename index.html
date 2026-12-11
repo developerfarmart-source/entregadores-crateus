@@ -58,8 +58,14 @@
 <dialog id="busy"><h2>Gerando a escala</h2><p>Buscando uma distribuição que respeite as regras e a cobertura.</p><button id="cancel" class="secondary">Cancelar geração</button></dialog>
 <dialog id="preview" aria-labelledby="pdf-preview-title">
   <div class="sectionhead"><h2 id="pdf-preview-title">Pré-visualização do PDF</h2><button id="close-preview" class="secondary">Fechar</button></div>
-  <iframe id="pdf-preview-frame" title="Prévia da escala individual em PDF"></iframe>
-  <div class="actions pdf-actions"><button id="download-pdf" class="secondary">Baixar PDF</button><a id="open-pdf" class="link" target="_blank" rel="noopener">Abrir em nova aba</a></div>
+  <div class="pdf-formats" role="group" aria-label="Formato do PDF">
+    <button type="button" class="secondary" data-export-pdf="grade">Grade</button>
+    <button type="button" class="secondary" data-export-pdf="cobertura">Cobertura</button>
+    <button type="button" class="secondary" data-export-pdf="individual">Individual</button>
+  </div>
+  <p id="pdf-preview-status" class="small" role="status"></p>
+  <iframe id="pdf-preview-frame" title="Prévia do PDF" hidden></iframe>
+  <div id="pdf-actions" class="actions pdf-actions" hidden><a id="download-pdf" download>Baixar PDF</a><a id="open-pdf" class="link" target="_blank" rel="noopener">Abrir em nova aba</a></div>
 </dialog>
 <script type="module" src="app.mjs"></script>
 </body></html>

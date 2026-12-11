@@ -1,7 +1,7 @@
 import {templates,br,date,dow,holidaysFor,markedHolidaysFor,hoursForDate,rotationVersion,validDate} from './engine.mjs';
 import {cellText,exportCSV,importCSV,mergeRecords} from './csv.mjs';
 import {makeDocx} from './docx.mjs';
-import {makeSchedulePdf} from './pdf.mjs';
+import {makeSchedulePdf,makeGradePdf,makeCoveragePdf} from './pdf.mjs';
 const $=id=>document.getElementById(id);
 const config=$('config');
 const key='crateus-escala-unica-v1';
@@ -377,29 +377,48 @@ function individual(){
     return [br(day)+' · '+weekdays[dow(day)],cellText(cell)+(cell.code==='T'&&rec.holiday?' (Plantão de feriado)':'')];
   })}));
 }
+const pdfFormats={grade:makeGradePdf,cobertura:makeCoveragePdf,individual:makeSchedulePdf};
+const pdfChoices=[...$('preview').querySelectorAll('[data-export-pdf]')];
 let pdfUrl;
 function closePdf(){
   $('pdf-preview-frame').removeAttribute('src');
   $('open-pdf').removeAttribute('href');
-  if(pdfUrl)URL.revokeObjectURL(pdfUrl);
+  $('download-pdf').removeAttribute('href');
+  const expired=pdfUrl;
   pdfUrl=undefined;
+  if(expired)setTimeout(()=>URL.revokeObjectURL(expired),1500);
 }
 $('pdf').onclick=()=>{
+  if(!schedule.result||$('preview').open)return;
+  $('pdf-preview-frame').hidden=$('pdf-actions').hidden=true;
+  $('pdf-preview-status').textContent='Escolha o formato do PDF.';
+  for(const choice of pdfChoices)choice.setAttribute('aria-pressed','false');
+  $('preview').showModal();
+};
+for(const choice of pdfChoices)choice.onclick=()=>{
+  const format=choice.dataset.exportPdf;
+  const result=schedule.result;
+  if(!result)return;
+  let file;
+  try{
+    file=pdfFormats[format](result);
+  }catch{
+    $('pdf-preview-status').textContent='Não foi possível gerar este PDF. Tente novamente.';
+    return;
+  }
   closePdf();
-  pdfUrl=URL.createObjectURL(makeSchedulePdf(schedule.result));
+  pdfUrl=URL.createObjectURL(file);
   $('pdf-preview-frame').src=pdfUrl;
   $('open-pdf').href=pdfUrl;
-  $('preview').showModal();
+  $('download-pdf').href=pdfUrl;
+  const {start,end}=result;
+  $('download-pdf').download=`escala-crateus_${format}-${start}${start===end?'':'_a_'+end}.pdf`;
+  $('pdf-preview-frame').hidden=$('pdf-actions').hidden=false;
+  for(const button of pdfChoices)button.setAttribute('aria-pressed',String(button===choice));
+  $('pdf-preview-status').textContent='Prévia · '+choice.textContent;
 };
 $('close-preview').onclick=()=>$('preview').close();
 $('preview').addEventListener('close',closePdf);
-$('download-pdf').onclick=()=>{
-  if(!pdfUrl)return;
-  const link=document.createElement('a');
-  link.href=pdfUrl;
-  link.download=fileName('pdf');
-  link.click();
-};
 $('docx').onclick=()=>download(makeDocx(individual()),fileName('docx'),'application/vnd.openxmlformats-officedocument.wordprocessingml.document');
 const headings={holiday:'Feriado · 4',weekend:'Sábado e domingo · 4',4:'Dia útil · 4',5:'Dia útil · 5',6:'Dia útil · 6',7:'Dia útil · 7'};
 $('templates').innerHTML='<div class="template-grid">'+['holiday','weekend',4,5,6,7].map(k=>`<div><h3>${headings[k]}</h3><ul>${templates[k].map(s=>`<li>${esc(s.hours)}<br>${esc(s.moto)}</li>`).join('')}</ul></div>`).join('')+'</div>';

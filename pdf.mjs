@@ -1,4 +1,4 @@
-import {br,dow} from './engine.mjs';
+import {br,dow,templates} from './engine.mjs';
 import {cellText} from './csv.mjs';
 
 const regularWidths=[278,278,355,556,556,889,667,222,333,333,389,584,278,333,278,278,556,556,556,556,556,556,556,556,556,556,278,278,584,584,584,556,1015,667,667,722,722,667,611,778,722,278,500,667,556,833,722,778,667,778,722,667,611,722,667,944,667,667,611,278,278,278,469,556,222,556,556,500,556,556,278,556,556,222,222,500,222,833,556,556,556,556,333,500,278,556,500,722,500,500,500,334,260,334,584];
@@ -79,6 +79,10 @@ export function makeSchedulePdf(result){
     }
     streams.push(page.content);
   }
+  return assemblePdf(streams,pageWidth,pageHeight);
+}
+
+function assemblePdf(streams,width,height){
   const objects=[
     '<< /Type /Catalog /Pages 2 0 R >>',
     `<< /Type /Pages /Kids [${streams.map((_,i)=>5+2*i+' 0 R').join(' ')}] /Count ${streams.length} >>`,
@@ -86,7 +90,7 @@ export function makeSchedulePdf(result){
     '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>'
   ];
   for(const [i,stream] of streams.entries()){
-    objects.push(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${pageWidth} ${pageHeight}] /Resources << /Font << /R 3 0 R /B 4 0 R >> >> /Contents ${6+2*i} 0 R >>`);
+    objects.push(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${width} ${height}] /Resources << /Font << /R 3 0 R /B 4 0 R >> >> /Contents ${6+2*i} 0 R >>`);
     objects.push(`<< /Length ${stream.length} >>\nstream\n${stream}endstream`);
   }
   // The document is ASCII throughout. Text is emitted as WinAnsi hexadecimal strings.
@@ -101,4 +105,86 @@ export function makeSchedulePdf(result){
   for(const offset of offsets.slice(1))pdf+=`${String(offset).padStart(10,'0')} 00000 n \n`;
   pdf+=`trailer\n<< /Size ${offsets.length} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
   return new Blob([pdf],{type:'application/pdf'});
+}
+
+const shortDate=day=>br(day).slice(0,6)+day.slice(2,4);
+
+function tablePage(title,subtitle,width,height,columns,headers,rows,rowHeight){
+  let stream='';
+  function text(value,x,y,size,limit,bold=false){
+    const factor=Math.min(100,limit*100/Math.max(1,textWidth(value,bold)*size/fontSize));
+    stream+=`${ink} rg BT /${bold?'B':'R'} ${size} Tf ${factor.toFixed(2)} Tz 1 0 0 1 ${x} ${y} Tm <${latinText(value)}> Tj ET\n`;
+  }
+  text(title,24,height-34,17,width-48,true);
+  text(subtitle,24,height-52,10,width-48);
+  function row(cells,top,depth,heading){
+    let x=24;
+    for(const [index,cell] of cells.entries()){
+      const w=columns[index], box=`${x} ${top-depth} ${w} ${depth} re`;
+      stream+=`${cell.color??(heading?'0.88 0.93 0.90':'1 1 1')} rg ${box} f\n0.84 0.89 0.86 RG 0.4 w ${box} S\n`;
+      for(const [line,value] of (cell.lines??[cell.text]).entries()){
+        text(value,x+5,top-12-line*9,heading?9:8,w-10,heading||index===0);
+      }
+      x+=w;
+    }
+  }
+  row(headers,height-64,24,true);
+  rows.forEach((cells,index)=>row(cells,height-88-index*rowHeight,rowHeight,false));
+  return stream;
+}
+
+export function makeGradePdf(result){
+  const width=842,height=595,streams=[];
+  const people=[...result.people].sort((a,b)=>Number(Boolean(a.temp))-Number(Boolean(b.temp))||
+    a.name.localeCompare(b.name,'pt-BR',{numeric:true}));
+  const entries=Object.entries(result.records), daysPerPage=entries.length<=10?10:7;
+  const peoplePerPage=entries.length<=10?Math.min(12,Math.max(1,people.length)):9;
+  const rowHeight=Math.min(52,Math.floor((height-112)/peoplePerPage));
+  for(let i=0;i<entries.length;i+=daysPerPage){
+    const dates=entries.slice(i,i+daysPerPage);
+    const colors=dates.map(([day,record])=>record.holiday?'0.99 0.88 0.88':
+      dow(day)===6?'0.89 0.94 0.99':dow(day)===0?'1 0.96 0.81':undefined);
+    const headers=[{text:'Funcionário'},...dates.map(([day],index)=>({text:shortDate(day)+' · '+weekdayNames[dow(day)],color:colors[index]}))];
+    const columns=[138,...dates.map(()=>(width-48-138)/dates.length)];
+    for(let j=0;j<people.length;j+=peoplePerPage){
+      const rows=people.slice(j,j+peoplePerPage).map(person=>[
+        {lines:[person.name,person.temp?'Terceirizado':'Titular']},
+        ...dates.map(([,record],index)=>{
+          const cell=record.cells[person.name.trim().toLocaleLowerCase('pt-BR')];
+          if(!cell)return {text:'—',color:colors[index]};
+          if(cell.code!=='T')return {text:rowText(cell,record.holiday),color:cell.code==='FC'?'0.89 0.84 0.97':colors[index]};
+          const hours=cell.hours?.split(' / ')??['Trabalho'];
+          const plates=cell.moto?.match(/[A-Z]{3}[0-9][A-Z0-9][0-9]{2}/g)??[];
+          return {lines:hours.map((block,k)=>[block,plates[k]??plates[0]].filter(Boolean).join(' · ')),color:colors[index]};
+        })
+      ]);
+      streams.push(tablePage('Entregadores Crateús · Grade',
+        shortDate(dates[0][0])+' a '+shortDate(dates.at(-1)[0]),width,height,columns,headers,rows,rowHeight));
+    }
+  }
+  return assemblePdf(streams,width,height);
+}
+
+export function makeCoveragePdf(result){
+  const width=595,height=842,streams=[];
+  for(const [day,record] of Object.entries(result.records)){
+    const headers=[{text:'Horário'},{text:'Entregadores'}], columns=[110,width-48-110];
+    let rows=[[{text:'Sem expediente nesta data.'},{text:'—'}]];
+    if(record.holiday?.open!==false&&record.target!==0){
+      const intervals=Object.values(record.cells).filter(cell=>cell.code==='T').flatMap(cell=>
+        cell.intervals??(cell.hours?.split(' / ').map(block=>block.split(' às '))??[]));
+      const planned=templates[record.holiday?'holiday':[0,6].includes(dow(day))?'weekend':record.target]??templates[4];
+      const hours=planned.flatMap(slot=>slot.intervals.flat()).sort();
+      const bounds=[...new Set([hours[0],hours.at(-1),...intervals.flat()])].sort();
+      rows=bounds.slice(0,-1).map((from,i)=>{
+        const count=intervals.filter(([start,end])=>start<=from&&from<end).length;
+        return [{text:from+' às '+bounds[i+1]},{text:String(count),color:count===0?'0.99 0.88 0.85':undefined}];
+      });
+    }
+    for(let i=0;i<rows.length;i+=33){
+      streams.push(tablePage('Entregadores Crateús · Cobertura por horário',
+        shortDate(day)+' · '+weekdayNames[dow(day)],width,height,columns,headers,rows.slice(i,i+33),22));
+    }
+  }
+  return assemblePdf(streams,width,height);
 }

@@ -164,10 +164,15 @@ tfoot { background: #e6f1eb; font-weight: 700; }
 .link { overflow-wrap: anywhere; color: var(--forest); }
 dialog { border: 1px solid var(--line); border-radius: 15px; color: var(--ink); max-width: min(94vw,780px); padding: 20px; }
 dialog::backdrop { background: #122e25aa; }
-#preview { width: min(1000px, 94vw); max-width: none; padding: 14px; border-radius: 12px; }
+#preview { width: min(500px, calc(100% - 24px)); max-width: none; padding: 14px; border-radius: 12px; }
+#preview:has(#pdf-preview-frame:not([hidden])) { width: min(780px, calc(100% - 24px)); }
+#preview [hidden] { display: none; }
 #preview h2 { font-size: 1.1rem; }
-#pdf-preview-frame { display: block; width: 100%; height: min(74vh, 770px); border: 1px solid #c4d0ca; border-radius: 7px; background: #f1f4f3; }
+#pdf-preview-frame { display: block; width: 100%; height: min(60dvh, 650px); border: 1px solid #c4d0ca; border-radius: 7px; background: #f1f4f3; }
 .pdf-actions { margin-top: 10px; }
+.pdf-formats { display: flex; flex-wrap: wrap; gap: 8px; }
+.pdf-formats button[aria-pressed="true"], #download-pdf { background: #153e31; color: #fff; }
+#download-pdf { border-radius: 6px; padding: 7px 12px; font-weight: 700; text-decoration: none; }
 @media (max-width: 780px) {
   .workspace { grid-template-columns: minmax(0,1fr); gap: 12px; }
   .brand { min-height: 108px; gap: 14px; }
