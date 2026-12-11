@@ -1,7 +1,7 @@
-import {templates,br,date,dow,holidaysFor,markedHolidaysFor,hoursForDate,rotationVersion,validDate} from './engine.mjs?v=folga-fim-de-semana';
-import {cellText,exportCSV,importCSV,mergeRecords} from './csv.mjs';
+import {templates,br,date,dow,holidaysFor,markedHolidaysFor,hoursForDate,rotationVersion,validDate} from './engine.mjs?v=folga-pendente';
+import {cellText,exportCSV,importCSV,mergeRecords} from './csv.mjs?v=folga-pendente';
 import {makeDocx} from './docx.mjs';
-import {makeSchedulePdf,makeGradePdf,makeCoveragePdf} from './pdf.mjs?v=folga-no-pdf';
+import {makeSchedulePdf,makeGradePdf,makeCoveragePdf} from './pdf.mjs?v=folga-pendente';
 const $=id=>document.getElementById(id);
 const config=$('config');
 const key='crateus-escala-unica-v1';
@@ -85,7 +85,7 @@ $('holiday-add').onclick=()=>{
   changed();renderHolidays();
 };
 const field=(label,name,value,type='text')=>`<label>${label}<input data-field="${name}" type="${type}" value="${esc(value)}"></label>`;
-const offDates=p=>[...new Set((p.off||'').split(/[\s,;]+/).filter(validDate))].sort();
+const offDates=(p,field='off')=>[...new Set((p[field]||'').split(/[\s,;]+/).filter(validDate))].sort();
 function refreshHoursPicker(row){
   const day=row.querySelector('[data-hours-date]').value;
   const select=row.querySelector('[data-hours-select]');
@@ -98,6 +98,16 @@ function refreshHoursPicker(row){
   select.disabled=!options.length;
   row.querySelector('[data-add-hours]').disabled=!options.length;
   row.querySelector('[data-hours-hint]').textContent=holiday?.open===false?'Feriado sem expediente.':'Os horários disponíveis dependem da cobertura do dia.';
+}
+function restDateEditor(dates,pending){
+  const title=pending?'Folgas pendentes':'Folgas agendadas';
+  const label=pending?'folga pendente':'folga agendada';
+  const key=pending?'pending':'off';
+  return `<section class="person-date-box" aria-label="${title}"><h4>${title} (${dates.length})</h4>
+    <label>Data da ${label}<input type="date" data-${key}-date></label>
+    <button type="button" class="secondary compact" data-add-${key}>Marcar ${pending?label:'folga'}</button>
+    ${dates.length?`<ul class="marked-dates">${dates.map(day=>`<li>${br(day)} <button type="button" class="secondary compact" data-remove-${key}="${day}" aria-label="Remover ${label} de ${br(day)}">Remover</button></li>`).join('')}</ul>`:''}
+  </section>`;
 }
 function personCard(p,i,open){
   const dates=offDates(p);
@@ -117,11 +127,8 @@ function personCard(p,i,open){
       <fieldset><legend>Rodízio de domingos</legend>
         ${p.temp?'<p class="hint">Até três domingos seguidos na cobertura de folgas.</p>':'<label class="check"><input type="checkbox" data-field="twoSundays" '+(p.twoSundays?'checked':'')+'>Até 2 domingos seguidos, se necessário no rodízio</label>'}
       </fieldset>
-      <section class="person-date-box" aria-label="Folgas agendadas"><h4>Folgas agendadas (${dates.length})</h4>
-        <label>Data da folga agendada<input type="date" data-off-date></label>
-        <button type="button" class="secondary compact" data-add-off>Marcar folga</button>
-        ${dates.length?`<ul class="marked-dates">${dates.map(day=>`<li>${br(day)} <button type="button" class="secondary compact" data-remove-off="${day}" aria-label="Remover folga de ${br(day)}">Remover</button></li>`).join('')}</ul>`:''}
-      </section>
+      ${restDateEditor(dates,false)}
+      ${restDateEditor(offDates(p,'pendingOff'),true)}
       <section class="person-date-box" aria-label="Horário por data"><h4>Horário por data</h4>
         <label>Data do horário específico<input type="date" data-hours-date></label>
         <label>Horário nessa data<select data-hours-select disabled><option value="">Selecione uma data primeiro</option></select></label>
@@ -209,21 +216,24 @@ $('people').onclick=event=>{
     rowAt(row.dataset.person).querySelector('[data-hours-date]').focus();
     return;
   }
-  const remove=event.target.dataset.removeOff;
-  const add=event.target.hasAttribute('data-add-off');
+  const pending=event.target.hasAttribute('data-add-pending')||event.target.hasAttribute('data-remove-pending');
+  const key=pending?'pending':'off';
+  const field=pending?'pendingOff':'off';
+  const remove=event.target.getAttribute('data-remove-'+key);
+  const add=event.target.hasAttribute('data-add-'+key);
   if(!add&&!remove)return;
-  const picker=row.querySelector('[data-off-date]');
+  const picker=row.querySelector('[data-'+key+'-date]');
   if(add&&!validDate(picker.value)){
     picker.setCustomValidity('Informe a data da folga.');
     picker.reportValidity();
     picker.setCustomValidity('');
     return;
   }
-  const dates=offDates(p).filter(day=>day!==remove);
+  const dates=offDates(p,field).filter(day=>day!==remove);
   if(add)dates.push(picker.value);
-  p.off=[...new Set(dates)].sort().join(', ');
+  p[field]=[...new Set(dates)].sort().join(', ');
   changed();renderPeople(openPeople());
-  rowAt(row.dataset.person).querySelector('[data-off-date]').focus();
+  rowAt(row.dataset.person).querySelector('[data-'+key+'-date]').focus();
 };
 function movePerson(from,to){
   const people=settings().people;
@@ -303,7 +313,7 @@ config.onsubmit=event=>{
   event.preventDefault();
   const t=schedule,snapshot=structuredClone(t.settings),input=signature(snapshot);
   if(t.result?.rotationVersion===rotationVersion&&t.result.input===input&&t.result.historyInput===signature(t.history)){message('A escala salva já corresponde a esta configuração.');return;}
-  worker=new Worker('./worker.mjs?v=folga-fim-de-semana',{type:'module'});
+  worker=new Worker('./worker.mjs?v=folga-pendente',{type:'module'});
   $('busy').showModal();
   const complete=data=>{
     stop();
@@ -347,15 +357,15 @@ function renderResult(){
   const list=items=>'<ul>'+items.map(x=>'<li>'+esc(br(x.day)+' · '+x.text)+'</li>').join('')+'</ul>';
   const renderRow=p=>{
     const cells=entries.map(([day,rec])=>[day,rec,rec.cells[p.name.trim().toLocaleLowerCase('pt-BR')]]);
-    const rest=w=>cells.filter(([d,,c])=>dow(d)===w&&['F','FA','FC','FH'].includes(c.code)).length;
-    return `<tr><th scope="row">${esc(p.name)}<small>${p.temp?'Terceirizado':'Titular'}</small></th>`+cells.map(([day,rec,c])=>`<td class="${dayClass(day,rec)} ${c.code==='T'?'working':c.code==='FC'?'compensatory':c.code==='F'||c.code==='FA'?'rest':'unavailable'}">${c.code==='T'?'<strong class="work-mark">T</strong><span>'+esc(c.hours.split(' / ')[0])+'</span><span>'+esc(c.hours.split(' / ')[1])+'</span><small>'+esc(c.moto)+'</small>':esc(cellText(c,true))}</td>`).join('')+`<td>${rest(6)}</td><td>${rest(0)}</td></tr>`;
+    const rest=w=>cells.filter(([d,,c])=>dow(d)===w&&['F','FA','FP','FC','FH'].includes(c.code)).length;
+    return `<tr><th scope="row">${esc(p.name)}<small>${p.temp?'Terceirizado':'Titular'}</small></th>`+cells.map(([day,rec,c])=>`<td class="${dayClass(day,rec)} ${c.code==='T'?'working':c.code==='FC'?'compensatory':['F','FA','FP'].includes(c.code)?'rest':'unavailable'}">${c.code==='T'?'<strong class="work-mark">T</strong><span>'+esc(c.hours.split(' / ')[0])+'</span><span>'+esc(c.hours.split(' / ')[1])+'</span><small>'+esc(c.moto)+'</small>':esc(cellText(c,true))}</td>`).join('')+`<td>${rest(6)}</td><td>${rest(0)}</td></tr>`;
   };
   const peopleRows=[false,true].map(temp=>{
     const group=r.people.filter(p=>Boolean(p.temp)===temp);
     if(!group.length)return '';
     return `<tr class="group"><th scope="row">${temp?'Terceirizados':'Entregadores'}</th>${entries.map(([day,rec])=>`<td class="${dayClass(day,rec)}"></td>`).join('')}<td colspan="2"></td></tr>`+group.map(renderRow).join('');
   }).join('');
-  $('result-summary').innerHTML=`<span>${r.people.length} na equipe</span><span>${entries.length} dias</span><span>T = Trabalho</span><span>F = Folga</span><span>FA = Folga agendada</span><span>FC = Folga compensatória</span><span>${errors.length} alertas de cobertura ou conflito</span><span>${r.debts.length} compensações em aberto</span>`;
+  $('result-summary').innerHTML=`<span>${r.people.length} na equipe</span><span>${entries.length} dias</span><span>T = Trabalho</span><span>F = Folga</span><span>FA = Folga agendada</span><span>FP = Folga pendente</span><span>FC = Folga compensatória</span><span>${errors.length} alertas de cobertura ou conflito</span><span>${r.debts.length} compensações em aberto</span>`;
   $('result').innerHTML=`
     ${errors.length?'<details class="alert error" open><summary>Revisar cobertura ou conflitos</summary>'+list(errors)+'</details>':''}
     ${overdue.length?'<div class="alert error">Há compensações sem data até o prazo de 30 dias.</div>':''}

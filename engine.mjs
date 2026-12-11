@@ -96,7 +96,7 @@ export function coverageGaps(slots, base) {
 }
 const weekly=(code,day)=>code==='F'||code==='FA'||(code==='FH'&&dow(day)===0);
 const priority = (state,day)=>{const earliest=date(day,-30);return state.debts.find(h=>h<day&&h>=earliest);};
-export const rotationVersion=13;
+export const rotationVersion=14;
 const initial=()=>({work:0,rest:0,holidayRest:false,sundays:0,holidays:0,regular:0,mask:0,priorMask:0,debts:[],weekKnown:0,exempt:0});
 function advance(s,code,day,h,source,strict=true) {
   const weekday=dow(day), regular=weekly(code,day);
@@ -104,7 +104,7 @@ function advance(s,code,day,h,source,strict=true) {
   if(weekday===0){if(s.weekKnown===7)next.priorMask=s.mask;next.regular=0;next.mask=0;next.weekKnown=0;next.exempt=0;}
   next.weekKnown++;
   next.work=code==='T'?s.work+1:0;
-  const resting=['F','FA','FC','FH'].includes(code);
+  const resting=['F','FA','FP','FC','FH'].includes(code);
   next.rest=resting?s.rest+1:0;
   next.holidayRest=resting&&(code==='FH'||(s.rest>0&&s.holidayRest));
   if(weekday===0)next.sundays=code==='T'?s.sundays+1:0;
@@ -119,6 +119,7 @@ function advance(s,code,day,h,source,strict=true) {
 }
 function forced(p,day){
   for(const [from,to,code] of [[p.vStart,p.vEnd,'V'],[p.aStart,p.aEnd,'A']])if(from&&from<=day&&day<=(to||from))return code;
+  if((p.pendingOff||'').split(/[\s,;]+/).includes(day))return 'FP';
   if((p.off||'').split(/[\s,;]+/).includes(day))return 'FA';
 }
 // A fixed Sunday anchor keeps the rotation continuous across generated periods and CSV imports.
@@ -245,6 +246,13 @@ export function generate(config,history={}) {
   if(keys.includes('')||new Set(keys).size!==keys.length)throw Error('Informe nomes distintos para os entregadores.');
   for(const p of people)for(const [from,to] of [[p.vStart,p.vEnd],[p.aStart,p.aEnd]])if(to&&(!from||to<from))throw Error(`${p.name}: revise as datas de ausência.`);
   const hDays=markedHolidaysFor(start,end,overrides,config.selectedHolidaysOnly);
+  for(const person of people) for(const day of (person.pendingOff||'').split(/[\s,;]+/).filter(Boolean)){
+    if(!validDate(day))throw Error(`${person.name}: data inválida na folga pendente.`);
+    if(day<start||day>end)continue;
+    if(forced(person,day)!=='FP'||hDays[day]?.open===false||(person.off||'').split(/[\s,;]+/).includes(day)){
+      throw Error(`${br(day)}: a folga pendente de ${person.name} coincide com outra ausência ou com dia sem expediente.`);
+    }
+  }
   const requests=new Map();
   for(const [i,p] of people.entries())for(const [day,hours] of Object.entries(p.hoursByDate??{})){
     if(!validDate(day))throw Error(`${p.name}: data inválida em Horário por data.`);
@@ -284,18 +292,20 @@ export function generate(config,history={}) {
   for(const day of days(start,end)){
     const weekday=dow(day),h=hDays[day],closed=h?.open===false,cap=maximumStaff(day,h);
     const weekendRule=oneWeekendRest(day,h);
-    const [minDailyOff,maxDailyOff]=weekendRule?[1,1]:[minWeekdayOff,maxWeekdayOff];
+    const minDailyOff=weekendRule?1:minWeekdayOff;
     const old=keys.map(key=>history[day]?.cells[key]);
     const debtDeadline=date(day,-30);
     const fixed=people.map(p=>forced(p,day));
+    const maxDailyOff=weekendRule?1:maxWeekdayOff+fixed.filter(code=>code==='FP').length;
     const fixedHours=requests.get(day)??[];
     const requested=fixedHours.filter(Boolean);
     const compatibleTargets=new Set([4,5,6].filter(target=>target<=cap&&fitsHours(templateFor(h,target),requested)));
     const weekRemainder=Array.from({length:6-weekday},(_,i)=>date(day,i+1));
     const completeWeek=date(day,6-weekday)<=end;
+    const pendingWeek=people.some(person=>[day,...weekRemainder].some(d=>forced(person,d)==='FP'));
     const future=people.map(p=>weekRemainder.reduce((counts,d)=>{
       const absence=forced(p,d);
-      counts.regular+=Number(!hDays[d]&&(!noOff.includes(dow(d))||absence==='FA')&&absence!=='A'&&absence!=='V');
+      counts.regular+=Number(!hDays[d]&&(!noOff.includes(dow(d))||absence==='FA')&&(!absence||absence==='FA'));
       counts.exempt+=Number(absence==='A'||absence==='V');
       return counts;
     },{regular:0,exempt:0}));
@@ -311,7 +321,9 @@ export function generate(config,history={}) {
       const available=people.filter((_,i)=>!fixed[i]).length;
       const eligible=people.filter((p,i)=>!p.temp&&!fixed[i]).length;
       const limit=oneWeekendRest(d,holiday)?1:maxWeekdayOff;
-      const additional=Math.max(0,Math.min(eligible,available-4,limit-forcedOff));
+      const pending=fixed.filter(code=>code==='FP').length;
+      const weekend=oneWeekendRest(d,holiday);
+      const additional=Math.max(0,Math.min(eligible,available-4+(weekend?0:pending),limit-forcedOff-(weekend?pending:0)));
       const regular=forcedOff+additional;
       capacity.regular+=regular;
       capacity.preferred+=dayOfWeek===6?regular:Math.max(forcedOff,Math.min(2,regular));
@@ -334,7 +346,7 @@ export function generate(config,history={}) {
         if(i<people.length){
           for(const code of options[i]){
             codes[i]=code;
-            const countsAsOff=['F','FA','FC','FH'].includes(code);
+            const countsAsOff=['F','FA','FP','FC','FH'].includes(code);
             visit(i+1,workers+(code==='T'),regularOff+(!people[i].temp&&code!=='T'),
               contractors+(people[i].temp&&code==='T'),scheduledOff+Number(countsAsOff));
           }
@@ -402,6 +414,7 @@ export function generate(config,history={}) {
         }
         // Reserve enough remaining days off before the weekend. In a holiday week,
         // postponing them can make it impossible to staff Saturday even with today's coverage met.
+        if(pendingWeek&&regularNeeded>futureCapacity.regular)return;
         const expectedShortage=shortage+Math.max(tomorrowShortage,regularNeeded-futureCapacity.regular);
         const expectedWeekdayExcess=weekdayExcess+Math.max(0,regularNeeded-futureCapacity.preferred);
         next.push({states,score,shortage,expectedShortage,missed,weekdayExcess,expectedWeekdayExcess,consecutiveOff,compWait,parent:node,day,codes:[...codes],target,h,old});

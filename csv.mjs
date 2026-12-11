@@ -49,13 +49,13 @@ export function importCSV(text) {
     const name=row[0].trim(),key=keyOf(name),temp=/terceirizado/i.test(row[1]);
     if(people.some(p=>keyOf(p.name)===key))throw Error('Há entregadores com nomes duplicados no CSV.');
     people.push({name,temp,twoSundays:/^(sim|1|true)$/i.test(column(row,'Até dois domingos')),
-      off:column(row,'Folgas agendadas'),vStart:toISO(column(row,'Início das férias')),vEnd:toISO(column(row,'Fim das férias')),
+      off:column(row,'Folgas agendadas'),pendingOff:column(row,'Folgas pendentes'),vStart:toISO(column(row,'Início das férias')),vEnd:toISO(column(row,'Fim das férias')),
       aStart:toISO(column(row,'Início do atestado')),aEnd:toISO(column(row,'Fim do atestado')),hoursByDate:parseHoursByDate(column(row,'Horários por data'))});
     for(const [i,day] of dates){
       const raw=row[i]?.trim();
       if(!raw)continue;
       const status=raw.replace(/ · Rodízio [1-5]$/,'');
-      const code=status.startsWith('T ·')||status==='T'?'T':/^FC\b/.test(status)?'FC':/^FA\b/.test(status)?'FA':/^(FH|F\(Feriado\))/.test(status)?'FH':status==='F'?'F':/^férias|^FE$|^V$/i.test(status)?'V':/^atestado|^AT$|^A$/i.test(status)?'A':'N';
+      const code=status.startsWith('T ·')||status==='T'?'T':/^FC\b/.test(status)?'FC':/^FA\b/.test(status)?'FA':/^FP\b/.test(status)?'FP':/^(FH|F\(Feriado\))/.test(status)?'FH':status==='F'?'F':/^férias|^FE$|^V$/i.test(status)?'V':/^atestado|^AT$|^A$/i.test(status)?'A':'N';
       const parts=raw.split(' · ');
       const hours=parts.find(x=>/\d\d:\d\d às/.test(x));
       const moto=parts.find(x=>/ – [A-Z0-9]{7}$/.test(x));
@@ -68,11 +68,11 @@ export function importCSV(text) {
   for(const [day,rec] of Object.entries(records))if(!Object.keys(rec.cells).length)delete records[day];
   return {people,records,legacy};
 }
-export const labels={T:'Trabalho',F:'Folga',FA:'Folga agendada',FC:'Folga compensatória',FH:'Folga (Feriado)',V:'Férias',A:'Atestado',N:'Sem expediente'};
+export const labels={T:'Trabalho',F:'Folga',FA:'Folga agendada',FP:'Folga pendente',FC:'Folga compensatória',FH:'Folga (Feriado)',V:'Férias',A:'Atestado',N:'Sem expediente'};
 export function cellText(cell,short=false) {
   if(!cell)return '';
   if(cell.code==='T')return [cell.hours,cell.moto].filter(Boolean).join(' · ')||'Trabalho';
-  return (short&&['F','FA','FC'].includes(cell.code)?cell.code:labels[cell.code])+(cell.source?' · '+br(cell.source):'');
+  return (short&&['F','FA','FP','FC'].includes(cell.code)?cell.code:labels[cell.code])+(cell.source?' · '+br(cell.source):'');
 }
 export function mergeRecords(history,result){
   const merged={...history,...result.records};
@@ -89,7 +89,7 @@ export function exportCSV(history, result, oldPeople=[]) {
   const out=[['Colaborador','Função',...cols.map(day=>{
     const h=records[day].holiday;
     return br(day)+' '+labelsDay[dow(day)]+(h?' · Feriado · '+h.name+(h.open?'':' · Sem expediente'):'');
-  }),'Até dois domingos','Folgas agendadas','Início das férias','Fim das férias','Início do atestado','Fim do atestado','Horários por data']];
+  }),'Até dois domingos','Folgas agendadas','Início das férias','Fim das férias','Início do atestado','Fim do atestado','Horários por data','Folgas pendentes']];
   for(const [key,p] of people){
     out.push([p.name,p.temp?'Entregador Terceirizado':'Entregador',...cols.map(day=>{
       const cell=records[day].cells[key];
@@ -98,7 +98,7 @@ export function exportCSV(history, result, oldPeople=[]) {
       const value=cell.code==='T'?['T',cell.hours,cell.moto,cell.slot===undefined?'':'Posição '+(cell.slot+1)].filter(Boolean).join(' · '):
         cell.code==='FC'&&cell.source?'FC — feriado '+br(cell.source):cell.code==='N'?'Sem expediente':cell.code;
       return cell.weeklyRole===undefined?value:value+' · Rodízio '+(cell.weeklyRole+1);
-    }),p.twoSundays?'Sim':'',p.off||'',...[p.vStart,p.vEnd,p.aStart,p.aEnd].map(d=>d?br(d):''),Object.keys(p.hoursByDate??{}).length?JSON.stringify(p.hoursByDate):'']);
+    }),p.twoSundays?'Sim':'',p.off||'',...[p.vStart,p.vEnd,p.aStart,p.aEnd].map(d=>d?br(d):''),Object.keys(p.hoursByDate??{}).length?JSON.stringify(p.hoursByDate):'',p.pendingOff||'']);
   }
   return '\uFEFF'+out.map(row=>row.map(value=>'"'+String(value??'').replace(/"/g,'""')+'"').join(';')).join('\r\n');
 }
