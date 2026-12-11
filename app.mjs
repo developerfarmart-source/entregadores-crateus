@@ -420,8 +420,8 @@ for(const choice of pdfChoices)choice.onclick=()=>{
 $('close-preview').onclick=()=>$('preview').close();
 $('preview').addEventListener('close',closePdf);
 $('docx').onclick=()=>download(makeDocx(individual()),fileName('docx'),'application/vnd.openxmlformats-officedocument.wordprocessingml.document');
-const headings={holiday:'Feriado · 4',weekend:'Sábado e domingo · 4',4:'Dia útil · 4',5:'Dia útil · 5',6:'Dia útil · 6',7:'Dia útil · 7'};
-$('templates').innerHTML='<div class="template-grid">'+['holiday','weekend',4,5,6,7].map(k=>`<div><h3>${headings[k]}</h3><ul>${templates[k].map(s=>`<li>${esc(s.hours)}<br>${esc(s.moto)}</li>`).join('')}</ul></div>`).join('')+'</div>';
+const headings={holiday:'Feriado · 4',4:'Dia sem feriado · 4',5:'Dia sem feriado · 5',6:'Dia sem feriado · 6',7:'Dia sem feriado · 7'};
+$('templates').innerHTML='<div class="template-grid">'+['holiday',4,5,6,7].map(k=>`<div><h3>${headings[k]}</h3><ul>${templates[k].map(s=>`<li>${esc(s.hours)}<br>${esc(s.moto)}</li>`).join('')}</ul></div>`).join('')+'</div>';
 function render(){
   const s=settings();
   for(const name of ['start','end'])config.elements[name].value=s[name];

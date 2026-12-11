@@ -173,7 +173,7 @@ export function makeCoveragePdf(result){
     if(record.holiday?.open!==false&&record.target!==0){
       const intervals=Object.values(record.cells).filter(cell=>cell.code==='T').flatMap(cell=>
         cell.intervals??(cell.hours?.split(' / ').map(block=>block.split(' às '))??[]));
-      const planned=templates[record.holiday?'holiday':[0,6].includes(dow(day))?'weekend':record.target]??templates[4];
+      const planned=templates[record.holiday?'holiday':record.target]??templates[4];
       const hours=planned.flatMap(slot=>slot.intervals.flat()).sort();
       const bounds=[...new Set([hours[0],hours.at(-1),...intervals.flat()])].sort();
       rows=bounds.slice(0,-1).map((from,i)=>{
