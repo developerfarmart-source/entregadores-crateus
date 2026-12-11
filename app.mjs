@@ -1,4 +1,4 @@
-import {templates,br,date,dow,holidaysFor,markedHolidaysFor,hoursForDate,rotationVersion,validDate} from './engine.mjs';
+import {templates,br,date,dow,holidaysFor,markedHolidaysFor,hoursForDate,rotationVersion,validDate} from './engine.mjs?v=folga-fim-de-semana';
 import {cellText,exportCSV,importCSV,mergeRecords} from './csv.mjs';
 import {makeDocx} from './docx.mjs';
 import {makeSchedulePdf,makeGradePdf,makeCoveragePdf} from './pdf.mjs';
@@ -303,7 +303,7 @@ config.onsubmit=event=>{
   event.preventDefault();
   const t=schedule,snapshot=structuredClone(t.settings),input=signature(snapshot);
   if(t.result?.rotationVersion===rotationVersion&&t.result.input===input&&t.result.historyInput===signature(t.history)){message('A escala salva já corresponde a esta configuração.');return;}
-  worker=new Worker('./worker.mjs',{type:'module'});
+  worker=new Worker('./worker.mjs?v=folga-fim-de-semana',{type:'module'});
   $('busy').showModal();
   const complete=data=>{
     stop();
@@ -420,8 +420,8 @@ for(const choice of pdfChoices)choice.onclick=()=>{
 $('close-preview').onclick=()=>$('preview').close();
 $('preview').addEventListener('close',closePdf);
 $('docx').onclick=()=>download(makeDocx(individual()),fileName('docx'),'application/vnd.openxmlformats-officedocument.wordprocessingml.document');
-const headings={holiday:'Feriado · 4',4:'Dia sem feriado · 4',5:'Dia sem feriado · 5'};
-$('templates').innerHTML='<div class="template-grid">'+['holiday',4,5].map(k=>`<div><h3>${headings[k]}</h3><ul>${templates[k].map(s=>`<li>${esc(s.hours)}<br>${esc(s.moto)}</li>`).join('')}</ul></div>`).join('')+'</div>';
+const headings={holiday:'Feriado · 4',4:'Dia sem feriado · 4',5:'Dia sem feriado · 5',6:'Fim de semana sem feriado · 6'};
+$('templates').innerHTML='<div class="template-grid">'+['holiday',4,5,6].map(k=>`<div><h3>${headings[k]}</h3><ul>${templates[k].map(s=>`<li>${esc(s.hours)}<br>${esc(s.moto)}</li>`).join('')}</ul></div>`).join('')+'</div>';
 function render(){
   const s=settings();
   for(const name of ['start','end'])config.elements[name].value=s[name];
