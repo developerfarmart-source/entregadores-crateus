@@ -368,7 +368,8 @@ function download(data,name,type){
   const a=document.createElement('a');a.href=url;a.download=name;a.click();
   setTimeout(()=>URL.revokeObjectURL(url),1000);
 }
-const fileName=ext=>`escala-crateus-${schedule.result.start}_a_${schedule.result.end}.${ext}`;
+const exportBaseName='entregadores_crateus';
+const fileName=ext=>`${exportBaseName}-${schedule.result.start}_a_${schedule.result.end}.${ext}`;
 $('csv').onclick=()=>{const t=schedule;download(exportCSV(t.history,t.result,t.historyPeople),fileName('csv'),'text/csv;charset=utf-8');};
 function individual(){
   const r=schedule.result;
@@ -412,7 +413,7 @@ for(const choice of pdfChoices)choice.onclick=()=>{
   $('open-pdf').href=pdfUrl;
   $('download-pdf').href=pdfUrl;
   const {start,end}=result;
-  $('download-pdf').download=`escala-crateus_${format}-${start}${start===end?'':'_a_'+end}.pdf`;
+  $('download-pdf').download=`${exportBaseName}_${format}-${start}${start===end?'':'_a_'+end}.pdf`;
   $('pdf-preview-frame').hidden=$('pdf-actions').hidden=false;
   for(const button of pdfChoices)button.setAttribute('aria-pressed',String(button===choice));
   $('pdf-preview-status').textContent='Prévia · '+choice.textContent;
