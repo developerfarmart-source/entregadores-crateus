@@ -1,7 +1,7 @@
 import {templates,br,date,dow,holidaysFor,markedHolidaysFor,hoursForDate,rotationVersion,validDate} from './engine.mjs?v=folga-fim-de-semana';
 import {cellText,exportCSV,importCSV,mergeRecords} from './csv.mjs';
 import {makeDocx} from './docx.mjs';
-import {makeSchedulePdf,makeGradePdf,makeCoveragePdf} from './pdf.mjs';
+import {makeSchedulePdf,makeGradePdf,makeCoveragePdf} from './pdf.mjs?v=folga-no-pdf';
 const $=id=>document.getElementById(id);
 const config=$('config');
 const key='crateus-escala-unica-v1';

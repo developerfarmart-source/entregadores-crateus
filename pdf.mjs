@@ -38,7 +38,8 @@ export function wrap(text,limit,bold=false){
 }
 function rowText(cell,holiday){
   if(cell.code==='T')return (cell.hours||'Trabalho')+(holiday?' (Plantão de feriado)':'');
-  if(holiday&&['F','FA','FH'].includes(cell.code))return 'Folga (Feriado)';
+  if(cell.code==='FA')return 'Folga';
+  if(holiday&&['F','FH'].includes(cell.code))return 'Folga (Feriado)';
   return cellText(cell);
 }
 function motorcycleBlocks(cell){
