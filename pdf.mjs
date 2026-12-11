@@ -41,6 +41,13 @@ function rowText(cell,holiday){
   if(holiday&&['F','FA','FH'].includes(cell.code))return 'Folga (Feriado)';
   return cellText(cell);
 }
+function motorcycleBlocks(cell){
+  if(cell.code!=='T'||!cell.hours)return [];
+  const hours=cell.hours.split(' / ');
+  const bikes=cell.bikes??cell.moto?.split(' / ')??[];
+  if(hours.length!==2||bikes.length!==2||bikes[0]===bikes[1])return [];
+  return hours.map((block,i)=>({block,bike:bikes[i]}));
+}
 export function makeSchedulePdf(result){
   const dateRows=Object.entries(result.records);
   const streams=[], heights=[];
@@ -55,8 +62,12 @@ export function makeSchedulePdf(result){
       const cell=record.cells[key];
       if(!cell)continue;
       const width=rightX-detailsX-6;
-      const lines=wrap(rowText(cell,record.holiday),width);
-      if(cell.code==='T'&&cell.moto){
+      const blocks=motorcycleBlocks(cell);
+      const lines=blocks.length
+        ?blocks.flatMap(({block,bike})=>wrap(block+' · '+bike,width))
+        :wrap(rowText(cell,record.holiday),width);
+      if(blocks.length&&record.holiday)lines.push('Plantão de feriado');
+      if(!blocks.length&&cell.code==='T'&&cell.moto){
         const last=lines.at(-1)+' · '+cell.moto;
         if(textWidth(last,false)<=width)lines[lines.length-1]=last;
         else lines.push(...wrap(cell.moto,width));
@@ -140,7 +151,7 @@ export function makeGradePdf(result){
   const people=[...result.people].sort((a,b)=>Number(Boolean(a.temp))-Number(Boolean(b.temp))||
     a.name.localeCompare(b.name,'pt-BR',{numeric:true}));
   const entries=Object.entries(result.records), daysPerPage=entries.length<=10?10:7;
-  const peoplePerPage=entries.length<=10?Math.min(12,Math.max(1,people.length)):9;
+  const peoplePerPage=entries.length<=10?Math.min(11,Math.max(1,people.length)):9;
   const rowHeight=Math.min(52,Math.floor((height-112)/peoplePerPage));
   for(let i=0;i<entries.length;i+=daysPerPage){
     const dates=entries.slice(i,i+daysPerPage);
@@ -155,6 +166,15 @@ export function makeGradePdf(result){
           const cell=record.cells[person.name.trim().toLocaleLowerCase('pt-BR')];
           if(!cell)return {text:'—',color:colors[index]};
           if(cell.code!=='T')return {text:rowText(cell,record.holiday),color:cell.code==='FC'?'0.89 0.84 0.97':colors[index]};
+          const blocks=motorcycleBlocks(cell);
+          if(blocks.length){
+            const limit=(columns[index+1]-10)*fontSize/8;
+            const lines=blocks.flatMap(({block,bike})=>{
+              const pair=block+' · '+bike;
+              return textWidth(pair,false)<=limit?[pair]:[block,bike];
+            });
+            return {lines,color:colors[index]};
+          }
           const hours=cell.hours?.split(' / ')??['Trabalho'];
           const plates=cell.moto?.match(/[A-Z]{3}[0-9][A-Z0-9][0-9]{2}/g)??[];
           return {lines:hours.map((block,k)=>[block,plates[k]??plates[0]].filter(Boolean).join(' · ')),color:colors[index]};
