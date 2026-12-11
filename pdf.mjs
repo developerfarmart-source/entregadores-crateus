@@ -36,27 +36,22 @@ export function wrap(text,limit,bold=false){
   if(line)lines.push(line);
   return lines;
 }
-const at=(x,y,text,bold=false)=>`${ink} rg BT /${bold?'B':'R'} ${fontSize} Tf 1 0 0 1 ${x} ${pageHeight-y} Tm <${latinText(text)}> Tj ET\n`;
-function layoutPage(name,continuation){
-  const nameLines=wrap(name,96,true);
-  const tableTop=Math.max(44,20+nameLines.length*12);
-  let content=nameLines.map((line,i)=>at(24,32+i*12,line,true)).join('');
-  if(continuation)content+=at(24,32+nameLines.length*12,'Continuação');
-  content+=`0.87 0.92 0.89 rg ${startX} ${pageHeight-tableTop-17} ${rightX-startX} 17 re f\n`;
-  content+=at(dateX,tableTop+11,'Data',true)+at(detailsX,tableTop+11,'Horário trabalhado ou folga',true);
-  return {content,y:tableTop+17};
-}
 function rowText(cell,holiday){
   if(cell.code==='T')return (cell.hours||'Trabalho')+(holiday?' (Plantão de feriado)':'');
   if(holiday&&['F','FA','FH'].includes(cell.code))return 'Folga (Feriado)';
   return cellText(cell);
 }
 export function makeSchedulePdf(result){
-  const streams=[];
+  const dateRows=Object.entries(result.records);
+  const streams=[], heights=[];
+  const margin=24,lineHeight=11;
   for(const person of result.people){
     const name=person.name.trim(),key=name.toLocaleLowerCase('pt-BR');
-    let page=layoutPage(name,false);
-    for(const [day,record] of Object.entries(result.records)){
+    const nameLines=wrap(name,96,true);
+    const tableTop=Math.max(44,20+nameLines.length*12);
+    const bodyTop=tableTop+17;
+    const rows=[];
+    for(const [day,record] of dateRows){
       const cell=record.cells[key];
       if(!cell)continue;
       const width=rightX-detailsX-6;
@@ -66,23 +61,30 @@ export function makeSchedulePdf(result){
         if(textWidth(last,false)<=width)lines[lines.length-1]=last;
         else lines.push(...wrap(cell.moto,width));
       }
-      const height=18+Math.max(0,lines.length-1)*11;
-      if(page.y+height>pageHeight-24){
-        streams.push(page.content);
-        page=layoutPage(name,true);
-      }
-      const label=br(day).replace(/\/(\d\d)(\d\d)$/,'/$2')+' · '+weekdayNames[dow(day)];
-      page.content+=at(dateX,page.y+10,label);
-      lines.forEach((line,i)=>{page.content+=at(detailsX,page.y+10+i*11,line);});
-      page.y+=height;
-      page.content+=`0.83 0.89 0.86 RG 0.45 w ${startX} ${pageHeight-page.y} m ${rightX} ${pageHeight-page.y} l S\n`;
+      rows.push({label:shortDate(day)+' · '+weekdayNames[dow(day)],lines});
     }
-    streams.push(page.content);
+    const extraHeight=rows.reduce((height,row)=>height+Math.max(0,row.lines.length-1)*lineHeight,0);
+    const fittedHeight=Math.floor((pageHeight-bodyTop-margin-extraHeight)/Math.max(1,rows.length));
+    const rowHeight=Math.max(13,Math.min(18,fittedHeight));
+    const height=Math.max(pageHeight,bodyTop+margin+extraHeight+rows.length*rowHeight);
+    const at=(x,y,text,bold=false)=>`${ink} rg BT /${bold?'B':'R'} ${fontSize} Tf 1 0 0 1 ${x} ${height-y} Tm <${latinText(text)}> Tj ET\n`;
+    let content=nameLines.map((line,i)=>at(margin,32+i*12,line,true)).join('');
+    content+=`0.87 0.92 0.89 rg ${startX} ${height-bodyTop} ${rightX-startX} 17 re f\n`;
+    content+=at(dateX,tableTop+11,'Data',true)+at(detailsX,tableTop+11,'Horário trabalhado ou folga',true);
+    let y=bodyTop;
+    for(const {label,lines} of rows){
+      content+=at(dateX,y+10,label);
+      lines.forEach((line,i)=>{content+=at(detailsX,y+10+i*lineHeight,line);});
+      y+=rowHeight+Math.max(0,lines.length-1)*lineHeight;
+      content+=`0.83 0.89 0.86 RG 0.45 w ${startX} ${height-y} m ${rightX} ${height-y} l S\n`;
+    }
+    streams.push(content);
+    heights.push(height);
   }
-  return assemblePdf(streams,pageWidth,pageHeight);
+  return assemblePdf(streams,pageWidth,pageHeight,heights);
 }
 
-function assemblePdf(streams,width,height){
+function assemblePdf(streams,width,height,pageHeights){
   const objects=[
     '<< /Type /Catalog /Pages 2 0 R >>',
     `<< /Type /Pages /Kids [${streams.map((_,i)=>5+2*i+' 0 R').join(' ')}] /Count ${streams.length} >>`,
@@ -90,7 +92,7 @@ function assemblePdf(streams,width,height){
     '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>'
   ];
   for(const [i,stream] of streams.entries()){
-    objects.push(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${width} ${height}] /Resources << /Font << /R 3 0 R /B 4 0 R >> >> /Contents ${6+2*i} 0 R >>`);
+    objects.push(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${width} ${pageHeights?.[i]??height}] /Resources << /Font << /R 3 0 R /B 4 0 R >> >> /Contents ${6+2*i} 0 R >>`);
     objects.push(`<< /Length ${stream.length} >>\nstream\n${stream}endstream`);
   }
   // The document is ASCII throughout. Text is emitted as WinAnsi hexadecimal strings.
