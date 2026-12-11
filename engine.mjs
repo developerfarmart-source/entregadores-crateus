@@ -1,17 +1,19 @@
 export const motos = ['CG VERMELHA – SBG4A74','CG PRETA – PON5B20','CG PRETA – PNG7942','POP – SBH1J40'];
+const opening = [
+  ['07:00 12:30 14:30 17:00',0],
+  ['08:00 12:30 14:30 18:00',1]
+];
 const four = [
-  ['07:00 11:00 13:00 17:00',0],
-  ['08:30 12:30 14:30 18:30',1],
-  ['13:00 17:00 18:30 22:30',2],
-  ['12:30 16:30 18:30 22:30',3]
+  ...opening,
+  ['12:30 15:00 17:00 22:30',2],
+  ['12:30 16:00 18:00 22:30',3]
 ];
 export const templates = Object.fromEntries(Object.entries({
   holiday:four, 4:four,
   5:[
-    ['07:00 12:30 14:30 17:00',0,1],
-    ['08:00 14:30 16:30 18:00',1,0],
-    ['12:30 16:00 18:00 22:30',0,1],
-    ['12:30 16:30 18:30 22:30',2],
+    ...opening,
+    ['12:30 14:30 16:30 22:30',1,2],
+    ['12:30 16:00 18:00 22:30',2,1],
     ['12:30 16:30 18:30 22:30',3]
   ]
 }).map(([key, rows])=>[key, rows.map(([hours,firstMoto,secondMoto=firstMoto],index)=>{
@@ -83,7 +85,7 @@ export function coverageGaps(slots, base) {
 }
 const weekly=(code,day)=>code==='F'||code==='FA'||(code==='FH'&&dow(day)===0);
 const priority = (state,day)=>{const earliest=date(day,-30);return state.debts.find(h=>h<day&&h>=earliest);};
-export const rotationVersion=10;
+export const rotationVersion=11;
 const initial=()=>({work:0,rest:0,holidayRest:false,sundays:0,holidays:0,regular:0,mask:0,priorMask:0,debts:[],weekKnown:0,exempt:0});
 function advance(s,code,day,h,source,strict=true) {
   const weekday=dow(day), regular=weekly(code,day);
