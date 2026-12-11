@@ -85,7 +85,7 @@ export function coverageGaps(slots, base) {
 }
 const weekly=(code,day)=>code==='F'||code==='FA'||(code==='FH'&&dow(day)===0);
 const priority = (state,day)=>{const earliest=date(day,-30);return state.debts.find(h=>h<day&&h>=earliest);};
-export const rotationVersion=11;
+export const rotationVersion=12;
 const initial=()=>({work:0,rest:0,holidayRest:false,sundays:0,holidays:0,regular:0,mask:0,priorMask:0,debts:[],weekKnown:0,exempt:0});
 function advance(s,code,day,h,source,strict=true) {
   const weekday=dow(day), regular=weekly(code,day);
@@ -229,6 +229,7 @@ export function generate(config,history={}) {
   const {start,end,people,overrides,noOff=[],allSundays=false}=config;
   if(!validDate(start)||!validDate(end)||start>end||end>date(start,365))throw Error('Escolha um período válido de até 366 dias.');
   if(!people.length||people.length>12)throw Error('Cadastre de 1 a 12 entregadores por escala.');
+  const [minDailyOff,maxDailyOff]=people.length===6?[1,2]:[2,3];
   const keys=people.map(p=>p.name.trim().toLocaleLowerCase('pt-BR'));
   if(keys.includes('')||new Set(keys).size!==keys.length)throw Error('Informe nomes distintos para os entregadores.');
   for(const p of people)for(const [from,to] of [[p.vStart,p.vEnd],[p.aStart,p.aEnd]])if(to&&(!from||to<from))throw Error(`${p.name}: revise as datas de ausência.`);
@@ -296,7 +297,7 @@ export function generate(config,history={}) {
       }
       const available=people.filter((_,i)=>!fixed[i]).length;
       const eligible=people.filter((p,i)=>!p.temp&&!fixed[i]).length;
-      const additional=Math.max(0,Math.min(eligible,available-4,3-forcedOff));
+      const additional=Math.max(0,Math.min(eligible,available-4,maxDailyOff-forcedOff));
       const regular=forcedOff+additional;
       capacity.regular+=regular;
       capacity.preferred+=dayOfWeek===6?regular:Math.max(forcedOff,Math.min(2,regular));
@@ -316,7 +317,7 @@ export function generate(config,history={}) {
       const codes=[];
       const preferWeekendOff=!closed&&(weekday===0||weekday===6);
       function visit(i,workers,regularOff,contractors,scheduledOff){
-        if(workers>cap||(!closed&&scheduledOff>3))return;
+        if(workers>cap||(!closed&&scheduledOff>maxDailyOff))return;
         if(i<people.length){
           for(const code of options[i]){
             codes[i]=code;
@@ -326,7 +327,7 @@ export function generate(config,history={}) {
           }
           return;
         }
-        if(contractors>regularOff||(!closed&&scheduledOff<2))return;
+        if(contractors>regularOff||(!closed&&scheduledOff<minDailyOff))return;
         const target=closed?0:cap===4?4:Math.max(4,workers);
         if(requested.length&&(!compatibleTargets.has(target)||requested.length>workers))return;
         const states=people.map((p,j)=>{
@@ -396,7 +397,7 @@ export function generate(config,history={}) {
       visit(0,0,0,0,0);
     }
     if(!next.length&&requested.length)throw Error(`${br(day)}: não foi possível encaixar os horários específicos dos entregadores com as vagas e regras do dia. Revise os horários cadastrados.`);
-    if(!next.length)throw Error(`Em ${br(day)}, a busca não encontrou uma combinação que respeite a regra de 2 a 3 folgas por dia de expediente e as demais restrições. Revise as folgas agendadas, as ausências e as configurações de domingo.`);
+    if(!next.length)throw Error(`Em ${br(day)}, a busca não encontrou uma combinação que respeite a regra de ${minDailyOff} a ${maxDailyOff} folgas por dia de expediente e as demais restrições. Revise as folgas agendadas, as ausências e as configurações de domingo.`);
     // Give coverage and compensation deadlines priority over the distribution preferences.
     next.sort((x,y)=>x.expectedShortage-y.expectedShortage||x.shortage-y.shortage||
       x.missed-y.missed||x.weekendDeviation-y.weekendDeviation||x.expectedWeekdayExcess-y.expectedWeekdayExcess||
