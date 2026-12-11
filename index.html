@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="pt-BR">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="description" content="Planeje horários, motos e folgas dos entregadores de Crateús."><title>Escalas 5×2 · Crateús</title><link rel="stylesheet" href="style.css"></head>
+<body>
+<header class="top">
+  <div class="frame brand">
+    <img src="farmart-logo.webp" alt="FarmArt" width="200" height="113">
+    <div><h1 id="page-title" tabindex="-1">ENTREGADORES CRATEÚS</h1><p>Desenvolvido por Gefferson Resende</p></div>
+  </div>
+</header>
+<main class="frame main-content">
+  <div class="workspace">
+    <aside class="card config" aria-label="Configuração da escala">
+      <h2>Configuração</h2>
+      <form id="config">
+        <fieldset class="setup"><legend>Período da escala</legend>
+          <label>Importar escala anterior (CSV)<input type="file" id="import" accept=".csv,text/csv"></label>
+          <p id="import-status" class="hint">Importe a equipe e ajuste o período para revisar ou continuar a escala do CSV.</p>
+          <button id="continue" type="button" class="secondary" hidden>Preencher próximo período</button>
+          <div class="pair"><label>Início da escala<input type="date" name="start" required></label><label>Fim da escala<input type="date" name="end" required></label></div>
+        </fieldset>
+        <fieldset class="setup"><legend>Feriados</legend>
+          <div class="pair holiday-add"><label>Data do feriado<input type="date" id="holiday-date"></label><button type="button" id="holiday-add" class="secondary">Marcar</button></div>
+          <label class="check holiday-check"><input type="checkbox" id="holiday-open">Haverá expediente neste feriado</label>
+          <p class="hint">Marque uma data por vez.</p>
+          <div id="holidays"></div>
+          <details open><summary>Feriados sugeridos · Crateús (CE)</summary>
+            <p class="hint">Adicione as datas desejadas e marque se haverá expediente.</p><div id="holiday-calendar"></div>
+          </details>
+        </fieldset>
+        <fieldset class="setup"><legend>Folgas</legend>
+          <label>Distribuição das folgas<select name="sundays"><option value="rotate">Domingos alternados</option><option value="all">Titulares folgam todos</option></select></label>
+          <p class="hint">Duas folgas por semana, de domingo a sábado. A escala prioriza folgas separadas por dias de trabalho e permite folgas seguidas quando necessário. Titulares trabalham até cinco dias seguidos.</p>
+          <p class="hint">De segunda a sexta, a escala procura limitar a duas folgas por dia e encaixar as compensatórias o quanto antes, conforme a cobertura.</p>
+          <fieldset class="off-days"><legend>Ninguém folga no dia</legend><div class="checks" id="no-off"></div></fieldset>
+        </fieldset>
+        <fieldset class="setup"><legend>Horários</legend>
+          <p class="hint">O rodízio muda a cada semana. No fechamento, a preferência é por quem não fechou na semana anterior, evitando três semanas seguidas sempre que a cobertura permitir.</p>
+          <details><summary>Consultar horários e motos</summary><div id="templates"></div></details>
+        </fieldset>
+        <section aria-labelledby="team-title" class="team">
+          <h2 id="team-title">Equipe</h2><p id="team-count" class="hint"></p><p id="team-order-help" class="hint">Arraste pela alça ou use Alt + ↑ / ↓ para reordenar dentro da função.</p>
+          <div id="people"></div>
+          <div class="actions"><button type="button" id="add-person" class="secondary">Adicionar pessoa</button></div>
+        </section>
+        <button id="generate" class="primary" type="submit">Gerar escala</button>
+      </form>
+    </aside>
+    <section class="card result" aria-labelledby="result-title">
+      <h2 id="result-title">Escala gerada</h2>
+      <div id="result-summary" class="stat"></div>
+      <div class="actions"><button id="csv" class="secondary" disabled>Baixar CSV</button><button id="pdf" class="secondary" disabled>Baixar PDF</button><button id="docx" class="secondary" disabled>Baixar DOCX</button></div>
+      <div id="status" role="status" aria-live="polite"></div><div id="result"></div>
+    </section>
+  </div>
+</main>
+<footer class="page-footer"><button id="back-to-top" class="secondary" type="button" aria-label="Voltar ao topo" title="Voltar ao topo"><span aria-hidden="true">↑</span></button></footer>
+<dialog id="busy"><h2>Gerando a escala</h2><p>Buscando uma distribuição que respeite as regras e a cobertura.</p><button id="cancel" class="secondary">Cancelar geração</button></dialog>
+<dialog id="preview" aria-labelledby="pdf-preview-title">
+  <div class="sectionhead"><h2 id="pdf-preview-title">Pré-visualização do PDF</h2><button id="close-preview" class="secondary">Fechar</button></div>
+  <iframe id="pdf-preview-frame" title="Prévia da escala individual em PDF"></iframe>
+  <div class="actions pdf-actions"><button id="download-pdf" class="secondary">Baixar PDF</button><a id="open-pdf" class="link" target="_blank" rel="noopener">Abrir em nova aba</a></div>
+</dialog>
+<script type="module" src="app.mjs"></script>
+</body></html>
