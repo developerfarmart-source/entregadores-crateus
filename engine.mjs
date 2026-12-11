@@ -1,5 +1,4 @@
 export const motos = ['CG VERMELHA – SBG4A74','CG PRETA – PON5B20','CG PRETA – PNG7942','POP – SBH1J40'];
-const a='07:00 11:00 15:00 19:00', c='11:00 15:00 19:00 23:00', d='12:00 16:00 19:00 23:00', e='13:00 17:00 19:00 23:00';
 const four = [
   ['07:00 11:00 13:00 17:00',0],
   ['08:30 12:30 14:30 18:30',1],
@@ -14,9 +13,7 @@ export const templates = Object.fromEntries(Object.entries({
     ['12:30 16:00 18:00 22:30',0,1],
     ['12:30 16:30 18:30 22:30',2],
     ['12:30 16:30 18:30 22:30',3]
-  ],
-  6:[[a,0],[a,1],['09:00 13:00 17:00 21:00',2],[c,0],[c,1],[e,3]],
-  7:[[a,0],[a,1],[a,2],[c,0],[c,1],[c,2],[d,3]]
+  ]
 }).map(([key, rows])=>[key, rows.map(([hours,firstMoto,secondMoto=firstMoto],index)=>{
   const [s1,e1,s2,e2]=hours.split(' ');
   const bikes=[motos[firstMoto],motos[secondMoto]];
@@ -47,7 +44,7 @@ export function markedHolidaysFor(start,end,overrides={},selectedOnly=false){
   return Object.fromEntries(Object.entries(overrides).filter(([day,holiday])=>holiday&&day>=start&&day<=end).sort());
 }
 export function hoursForDate(day,holiday){
-  const source=holiday?templates.holiday:[4,5,6,7].flatMap(n=>templates[n]);
+  const source=holiday?templates.holiday:[4,5].flatMap(n=>templates[n]);
   return holiday?.open===false?[]:[...new Set(source.map(slot=>slot.hours))].sort();
 }
 const templateFor=(holiday,target)=>!target?[]:templates[holiday?'holiday':target];
@@ -86,7 +83,7 @@ export function coverageGaps(slots, base) {
 }
 const weekly=(code,day)=>code==='F'||code==='FA'||(code==='FH'&&dow(day)===0);
 const priority = (state,day)=>{const earliest=date(day,-30);return state.debts.find(h=>h<day&&h>=earliest);};
-export const rotationVersion=6;
+export const rotationVersion=7;
 const initial=()=>({work:0,rest:0,holidayRest:false,sundays:0,holidays:0,regular:0,mask:0,priorMask:0,debts:[],weekKnown:0,exempt:0});
 function advance(s,code,day,h,source,strict=true) {
   const weekday=dow(day), regular=weekly(code,day);
@@ -287,13 +284,13 @@ export function generate(config,history={}) {
   };
   let beam=[{states:seed,score:0,shortage:0,missed:0,weekdayExcess:0,consecutiveOff:0,compWait:0,parent:null}];
   for(const day of days(start,end)){
-    const weekday=dow(day),h=hDays[day],closed=h?.open===false,cap=h?4:7;
+    const weekday=dow(day),h=hDays[day],closed=h?.open===false,cap=h?4:5;
     const old=keys.map(key=>history[day]?.cells[key]);
     const debtDeadline=date(day,-30);
     const fixed=people.map(p=>forced(p,day));
     const fixedHours=requests.get(day)??[];
     const requested=fixedHours.filter(Boolean);
-    const compatibleTargets=new Set([4,5,6,7].filter(target=>fitsHours(templateFor(h,target),requested)));
+    const compatibleTargets=new Set([4,5].filter(target=>fitsHours(templateFor(h,target),requested)));
     const weekRemainder=Array.from({length:6-weekday},(_,i)=>date(day,i+1));
     const completeWeek=date(day,6-weekday)<=end;
     const future=people.map(p=>weekRemainder.reduce((counts,d)=>{
@@ -324,7 +321,7 @@ export function generate(config,history={}) {
     const tomorrowH=crossesWeek?markedHolidaysFor(tomorrow,tomorrow,overrides,config.selectedHolidaysOnly)[tomorrow]:hDays[tomorrow];
     const tomorrowFixed=people.map(p=>forced(p,tomorrow));
     const tomorrowCache=people.map(()=>new Map());
-    const tomorrowCap=tomorrowH?.open===false?0:tomorrowH?4:7;
+    const tomorrowCap=tomorrowH?.open===false?0:tomorrowH?4:5;
     const saturday=date(day,6-weekday);
     const saturdayFixed=people.map(p=>forced(p,saturday));
     const next=[];const seen=new Set();
@@ -356,7 +353,7 @@ export function generate(config,history={}) {
         let missed=node.missed,consecutiveOff=node.consecutiveOff,compWait=node.compWait,tomorrowShortage=0,regularNeeded=0;
         if(completeWeek&&weekday<6&&!hDays[saturday]){
           const locked=states.filter((s,j)=>!people[j].temp&&s.regular===2&&!priority(s,saturday)&&!saturdayFixed[j]).length;
-          if(locked>7)return;
+          if(locked>5)return;
         }
         if(tomorrow<=end||crossesWeek){
           let mandatory=0, possible=0;
