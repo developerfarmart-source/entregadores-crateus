@@ -83,7 +83,7 @@ export function coverageGaps(slots, base) {
 }
 const weekly=(code,day)=>code==='F'||code==='FA'||(code==='FH'&&dow(day)===0);
 const priority = (state,day)=>{const earliest=date(day,-30);return state.debts.find(h=>h<day&&h>=earliest);};
-export const rotationVersion=9;
+export const rotationVersion=10;
 const initial=()=>({work:0,rest:0,holidayRest:false,sundays:0,holidays:0,regular:0,mask:0,priorMask:0,debts:[],weekKnown:0,exempt:0});
 function advance(s,code,day,h,source,strict=true) {
   const weekday=dow(day), regular=weekly(code,day);
@@ -136,56 +136,71 @@ function availableSlots(base,count,requested){
   return [...reserved,...available].slice(0,count);
 }
 
-function planClosingWeek(week,closingHistory,closingNeeds){
-  const reserved=closingNeeds.reduce((mask,{fixedClosers})=>mask|fixedClosers,0);
-  const costs=closingHistory.map((weeks,i)=>{
-    if(weeks.has(week))return 0.1;
-    const previous=weeks.has(week-1);
-    const third=previous&&weeks.has(week-2);
-    const earlier=[week-1,week-2,week-3,week-4].filter(value=>weeks.has(value)).length;
-    const tie=((i-week)%closingHistory.length+closingHistory.length)%closingHistory.length;
-    return 1+(previous?20:0)+(third?300:0)+0.03*earlier+0.001*tie;
-  });
-  let bestMask=0,bestCost=Infinity;
-  const limit=1<<costs.length;
-  for(let mask=0;mask<limit;mask++){
-    if((mask&reserved)!==reserved)continue;
-    let cost=0;
-    for(let i=0;i<costs.length;i++)if(mask&(1<<i))cost+=costs[i];
-    if(cost>=bestCost)continue;
-    const covered=closingNeeds.every(({closingEligible,count})=>{
-      let matches=0;
-      for(const i of closingEligible)if(mask&(1<<i))matches++;
-      return matches>=count;
-    });
-    if(covered){bestMask=mask;bestCost=cost;}
+function planWeeklyRoles(week,workdays,roleHistory){
+  const roles=new Map(roleHistory.map((history,i)=>[history.get(week),i]).filter(([role])=>role!==undefined));
+  const previous=roleHistory.map(history=>history.get(week-1));
+  const availability=roleHistory.map((_,i)=>workdays.filter(day=>day.working.includes(i)).length);
+  function pick(role,candidates){
+    if(roles.has(role))return;
+    const assigned=new Set(roles.values());
+    const eligible=availability.map((_,i)=>i).filter(i=>availability[i]&&!assigned.has(i)&&
+      (role<2||!(previous[i]>=2&&roleHistory[i].get(week-2)>=2))&&
+      (role<2||workdays.some(day=>day.closingEligible.includes(i))));
+    const person=candidates.find(i=>eligible.includes(i))??eligible.sort((a,b)=>
+      Number((previous[a]>=2)===(role>=2))-Number((previous[b]>=2)===(role>=2))||
+      availability[b]-availability[a]||
+      roleHistory[a].size-roleHistory[b].size||
+      (a-week%availability.length+availability.length)%availability.length-
+      (b-week%availability.length+availability.length)%availability.length)[0];
+    if(person!==undefined)roles.set(role,person);
   }
-  return bestMask;
+  const fixedWeek=week%2===0;
+  pick(0,[previous.indexOf(fixedWeek?3:4),previous.indexOf(3)]);
+  pick(1,[previous.indexOf(2)]);
+  if(workdays.some(day=>day.count===3)){
+    const lastCover=previous.indexOf(4);
+    if(fixedWeek)pick(4,[lastCover]);
+    pick(2,[previous.indexOf(0)]);
+    pick(3,[previous.indexOf(1)]);
+    pick(4,[]);
+  }else if(workdays.some(day=>day.count>0)){
+    pick(2,[previous.indexOf(0)]);
+    pick(3,[previous.indexOf(1)]);
+  }
+  for(const [role,person] of roles)roleHistory[person].set(week,role);
+  return new Map([...roles].map(([role,person])=>[person,role]));
 }
 
-function assignSlots(working,rotation,prior,base,day,available,finish,closingMask,fixedHours) {
+function assignSlots(working,rotation,prior,base,day,available,finish,weeklyRoles,fixedHours) {
   if(!working.length)return {};
   const hours=[...new Set(base.map(slot=>slot.hours))];
   const week=weekNumber(day),month=day.slice(0,7);
+  const openersWorking=working.filter(i=>weeklyRoles.get(i)<2).length;
+  const coverOpening=week%2!==0&&openersWorking<2&&working.some(i=>weeklyRoles.get(i)===4);
   const costs=working.map(i=>{
     const desired=((week+i)%hours.length+hours.length)%hours.length;
     const used=rotation[i].get(month),previous=rotation[i].get(week-1),current=rotation[i].get(week);
     const least=Math.min(...available.map(slot=>used?.get(slot.hours)??0));
+    const role=weeklyRoles.get(i);
     return available.map(slot=>{
       if(fixedHours[i]&&fixedHours[i]!==slot.hours)return Infinity;
-      if(closes(slot,finish)&&!(closingMask&(1<<i)))return Infinity;
+      const closing=closes(slot,finish);
+      const sameRole=role===slot.slot&&(role<2?!closing:closing);
+      const flexCover=role===4&&week%2!==0;
+      const roleCost=flexCover&&coverOpening?(closing?20:0):sameRole||role===undefined?0:(role>=2)===closing?(role===4&&!flexCover?14:5):flexCover?8:32;
+      const backupCost=closing&&!(role>=2)?(coverOpening&&role===undefined?8:16):0;
       const rank=hours.indexOf(slot.hours);
       const diff=Math.abs(rank-desired);
       const distance=Math.min(diff,hours.length-diff);
       const visits=used?.get(slot.hours)??0;
-      const repeated=visits>least&&least===0?4:0;
-      const lastWeek=previous?.has(slot.hours)?1.5:0;
+      const repeated=visits>least&&least===0?8:0;
+      const lastWeek=previous?.has(slot.hours)?3:0;
       const sameWeek=current?.has(slot.hours)?0.8:0;
       const priorMatch=prior[i]?.hours===slot.hours&&prior[i]?.moto===slot.moto?0.5:0;
-      return 2.5*distance+repeated+Math.min(visits,10)*0.26+lastWeek-sameWeek-priorMatch;
+      return roleCost+backupCost+1.5*distance+repeated+Math.min(visits,10)*0.6+lastWeek+(flexCover?sameWeek:-sameWeek)-priorMatch;
     });
   });
-  // At most seven slots. Find the lowest-cost complete pairing so early picks cannot
+  // At most five slots. Find the lowest-cost complete pairing so early picks cannot
   // take the only good rotation option away from a colleague.
   const fullMask=(1<<working.length)-1;
   const bestCosts=new Float64Array(fullMask+1).fill(Infinity);
@@ -206,37 +221,6 @@ function assignSlots(working,rotation,prior,base,day,available,finish,closingMas
     mask|=1<<j;
     return [i,available[j]];
   }));
-}
-
-// Swap complete assignments only when the workers gain distinct monthly hours.
-function balanceMonthlyHours(records,keys,rotation){
-  const indexByKey=new Map(keys.map((key,i)=>[key,i]));
-  const daysWithWorkers=Object.entries(records).map(([day,record])=>({
-    month:day.slice(0,7),
-    finish:closingTime(Object.values(record.cells).filter(cell=>cell.code==='T')),
-    working:Object.keys(record.cells).filter(key=>record.cells[key].code==='T'&&!record.cells[key].fixedHours),
-    cells:record.cells
-  }));
-  let improved;
-  do {
-    improved=false;
-    for(const {month,finish,working,cells} of daysWithWorkers){
-      for(let a=0;a<working.length;a++)for(let b=a+1;b<working.length;b++){
-        const left=working[a],right=working[b];
-        const first=cells[left],second=cells[right];
-        if(first.hours===second.hours||closes(first,finish)!==closes(second,finish))continue;
-        const x=rotation[indexByKey.get(left)].get(month),y=rotation[indexByKey.get(right)].get(month);
-        const firstCount=x.get(first.hours),secondCount=y.get(second.hours);
-        const firstGain=x.get(second.hours)??0,secondGain=y.get(first.hours)??0;
-        const gain=Number(!firstGain)+Number(!secondGain)-Number(firstCount===1)-Number(secondCount===1);
-        if(gain<=0)continue;
-        x.set(first.hours,firstCount-1);x.set(second.hours,firstGain+1);
-        y.set(second.hours,secondCount-1);y.set(first.hours,secondGain+1);
-        cells[left]=second;cells[right]=first;
-        improved=true;
-      }
-    }
-  }while(improved);
 }
 
 export function generate(config,history={}) {
@@ -425,15 +409,13 @@ export function generate(config,history={}) {
   }
   const winner=beam[0], trail=[];
   for(let node=winner;node.parent;node=node.parent)trail.unshift(node);
-  const alerts=[], records={}, rotation=people.map(()=>new Map()), closingHistory=people.map(()=>new Set());
+  const alerts=[], records={}, rotation=people.map(()=>new Map()), roleHistory=people.map(()=>new Map());
   for(const day of pastDays.filter(d=>d>=date(start,-37))){
     const record=history[day];
-    const finish=closingTime(Object.values(record.cells).filter(cell=>cell.code==='T'));
     for(const [i,key] of keys.entries()){
       const cell=record.cells[key];
-      if(cell?.code!=='T')continue;
-      rememberHours(rotation[i],day,cell.hours);
-      if(closes(cell,finish))closingHistory[i].add(weekNumber(day));
+      if(cell?.weeklyRole!==undefined)roleHistory[i].set(weekNumber(day),cell.weeklyRole);
+      if(cell?.code==='T')rememberHours(rotation[i],day,cell.hours);
     }
   }
   const workdays=trail.map(({day,codes,target,h,old,parent})=>{
@@ -443,25 +425,23 @@ export function generate(config,history={}) {
     const available=availableSlots(base,working.length,fixedHours.filter(Boolean));
     const finish=closingTime(base);
     const count=available.filter(slot=>closes(slot,finish)).length;
-    const fixedClosers=working.reduce((mask,i)=>fixedHours[i]?.endsWith(finish)?mask|(1<<i):mask,0);
     const closingEligible=working.filter(i=>!fixedHours[i]||fixedHours[i].endsWith(finish));
-    return {day,codes,target,h,old,parent,working,base,available,finish,count,fixedHours,fixedClosers,closingEligible,week:weekNumber(day)};
+    return {day,codes,target,h,old,parent,working,base,available,finish,count,fixedHours,closingEligible,week:weekNumber(day)};
   });
-  let plannedWeek,closingMask;
+  let plannedWeek,weeklyRoles;
   for(const [index,workday] of workdays.entries()){
     const {day,codes,target,h,old,parent,working,base,available,finish,week,fixedHours}=workday;
     if(plannedWeek!==week){
       plannedWeek=week;
-      closingMask=planClosingWeek(week,closingHistory,workdays.slice(index,index+7).filter(item=>item.week===week));
+      weeklyRoles=planWeeklyRoles(week,workdays.slice(index,index+7).filter(item=>item.week===week),roleHistory);
     }
-    const assignment=assignSlots(working,rotation,old,base,day,available,finish,closingMask,fixedHours);
+    const assignment=assignSlots(working,rotation,old,base,day,available,finish,weeklyRoles,fixedHours);
     const cells=Object.fromEntries(people.map((p,i)=>{
       const code=codes[i],slot=assignment[i],source=code==='FC'?priority(parent.states[i],day):undefined;
       if(slot){
         rememberHours(rotation[i],day,slot.hours);
-        if(closes(slot,finish))closingHistory[i].add(week);
       }
-      return [keys[i],{code,...slot,source,fixedHours:Boolean(fixedHours[i])}];
+      return [keys[i],{code,...slot,source,weeklyRole:weeklyRoles.get(i),fixedHours:Boolean(fixedHours[i])}];
     }));
     records[day]={holiday:h||null,cells,count:working.length,target};
     if(working.length<target)alerts.push({day,error:true,text:`Cobertura: ${working.length} de ${target} entregadores. ${working.length<2?'Abaixo também do mínimo anterior de 2.':''}`});
@@ -469,7 +449,6 @@ export function generate(config,history={}) {
     if(gaps.length)alerts.push({day,error:true,text:'Sem entregador em '+gaps.join(', ')+'.'});
     for(const issue of fleetIssues(Object.values(assignment)))alerts.push({day,error:issue.conflict,text:issue.text});
   }
-  balanceMonthlyHours(records,keys,rotation);
   const debts=winner.states.flatMap((s,i)=>s.debts.map(day=>({name:people[i].name,day,due:date(day,30),expired:date(day,30)<=end})));
   return {records,alerts,debts,people,start,end,rotationVersion};
 }

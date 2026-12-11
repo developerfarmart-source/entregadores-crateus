@@ -54,12 +54,14 @@ export function importCSV(text) {
     for(const [i,day] of dates){
       const raw=row[i]?.trim();
       if(!raw)continue;
-      const code=raw.startsWith('T ·')||raw==='T'?'T':/^FC\b/.test(raw)?'FC':/^FA\b/.test(raw)?'FA':/^(FH|F\(Feriado\))/.test(raw)?'FH':raw==='F'?'F':/^férias|^FE$|^V$/i.test(raw)?'V':/^atestado|^AT$|^A$/i.test(raw)?'A':'N';
+      const status=raw.replace(/ · Rodízio [1-5]$/,'');
+      const code=status.startsWith('T ·')||status==='T'?'T':/^FC\b/.test(status)?'FC':/^FA\b/.test(status)?'FA':/^(FH|F\(Feriado\))/.test(status)?'FH':status==='F'?'F':/^férias|^FE$|^V$/i.test(status)?'V':/^atestado|^AT$|^A$/i.test(status)?'A':'N';
       const parts=raw.split(' · ');
       const hours=parts.find(x=>/\d\d:\d\d às/.test(x));
       const moto=parts.find(x=>/ – [A-Z0-9]{7}$/.test(x));
       const slot=parts.find(x=>/^Posição \d+$/.test(x));
-      records[day].cells[key]={code,hours,moto,slot:slot?Number(slot.split(' ')[1])-1:undefined,source:code==='FC'?toISO(raw):undefined,raw:legacy?raw:undefined};
+      const role=parts.find(x=>/^Rodízio [1-5]$/.test(x));
+      records[day].cells[key]={code,hours,moto,slot:slot?Number(slot.split(' ')[1])-1:undefined,weeklyRole:role?Number(role.at(-1))-1:undefined,source:code==='FC'?toISO(status):undefined,raw:legacy?raw:undefined};
     }
   }
   if(!people.length)throw Error('O CSV não contém entregadores.');
@@ -93,8 +95,9 @@ export function exportCSV(history, result, oldPeople=[]) {
       const cell=records[day].cells[key];
       if(!cell)return '';
       if(cell.raw)return cell.raw;
-      if(cell.code==='T')return ['T',cell.hours,cell.moto,cell.slot===undefined?'':'Posição '+(cell.slot+1)].filter(Boolean).join(' · ');
-      return cell.code==='FC'&&cell.source?'FC — feriado '+br(cell.source):cell.code==='N'?'Sem expediente':cell.code;
+      const value=cell.code==='T'?['T',cell.hours,cell.moto,cell.slot===undefined?'':'Posição '+(cell.slot+1)].filter(Boolean).join(' · '):
+        cell.code==='FC'&&cell.source?'FC — feriado '+br(cell.source):cell.code==='N'?'Sem expediente':cell.code;
+      return cell.weeklyRole===undefined?value:value+' · Rodízio '+(cell.weeklyRole+1);
     }),p.twoSundays?'Sim':'',p.off||'',...[p.vStart,p.vEnd,p.aStart,p.aEnd].map(d=>d?br(d):''),Object.keys(p.hoursByDate??{}).length?JSON.stringify(p.hoursByDate):'']);
   }
   return '\uFEFF'+out.map(row=>row.map(value=>'"'+String(value??'').replace(/"/g,'""')+'"').join(';')).join('\r\n');
