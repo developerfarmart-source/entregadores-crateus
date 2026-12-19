@@ -1,7 +1,7 @@
 import {templates,br,date,dow,holidaysFor,markedHolidaysFor,hoursForDate,rotationVersion,validDate} from './engine.mjs?v=compensatorias-sem-domingo-v1';
 import {cellText,exportCSV,importCSV,mergeRecords} from './csv.mjs?v=folga-pendente';
 import {makeDocx} from './docx.mjs';
-import {makeSchedulePdf,makeGradePdf,makeCoveragePdf} from './pdf.mjs?v=folga-pendente';
+import {makeSchedulePdf,makeGradePdf,makeCoveragePdf} from './pdf.mjs?v=grade-domingo-v1';
 const $=id=>document.getElementById(id);
 const config=$('config');
 const key='crateus-escala-unica-v1';

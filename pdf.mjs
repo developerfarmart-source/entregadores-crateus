@@ -1,4 +1,4 @@
-import {br,dow,templates} from './engine.mjs';
+import {br,date,dow,templates} from './engine.mjs';
 import {cellText} from './csv.mjs?v=folga-pendente';
 
 const regularWidths=[278,278,355,556,556,889,667,222,333,333,389,584,278,333,278,278,556,556,556,556,556,556,556,556,556,556,278,278,584,584,584,556,1015,667,667,722,722,667,611,778,722,278,500,667,556,833,722,778,667,778,722,667,611,722,667,944,667,667,611,278,278,278,469,556,222,556,556,500,556,556,278,556,556,222,222,500,222,833,556,556,556,556,333,500,278,556,500,722,500,500,500,334,260,334,584];
@@ -151,12 +151,19 @@ export function makeGradePdf(result){
   const width=842,height=595,streams=[];
   const people=[...result.people].sort((a,b)=>Number(Boolean(a.temp))-Number(Boolean(b.temp))||
     a.name.localeCompare(b.name,'pt-BR',{numeric:true}));
-  const entries=Object.entries(result.records), daysPerPage=entries.length<=10?10:7;
-  const peoplePerPage=entries.length<=10?Math.min(11,Math.max(1,people.length)):9;
+  const entries=Object.entries(result.records).sort(([a],[b])=>a.localeCompare(b));
+  if(!entries.length)return assemblePdf(streams,width,height);
+  const peoplePerPage=Math.min(11,Math.max(1,people.length));
   const rowHeight=Math.min(52,Math.floor((height-112)/peoplePerPage));
-  for(let i=0;i<entries.length;i+=daysPerPage){
-    const dates=entries.slice(i,i+daysPerPage);
-    const colors=dates.map(([day,record])=>record.holiday?'0.99 0.88 0.88':
+  // Calendar weeks always start on Sunday, including partial first/last weeks.
+  // Dates outside the generated period remain blank instead of inventing shifts.
+  const firstSunday=date(entries[0][0],-dow(entries[0][0]));
+  const lastDay=entries.at(-1)[0];
+  for(let sunday=firstSunday;sunday<=lastDay;sunday=date(sunday,7)){
+    const dates=Array.from({length:7},(_,i)=>{
+      const day=date(sunday,i);return [day,result.records[day]];
+    });
+    const colors=dates.map(([day,record])=>!record?'0.94 0.94 0.94':record.holiday?'0.99 0.88 0.88':
       dow(day)===6?'0.89 0.94 0.99':dow(day)===0?'1 0.96 0.81':undefined);
     const headers=[{text:'Funcionário'},...dates.map(([day],index)=>({text:shortDate(day)+' · '+weekdayNames[dow(day)],color:colors[index]}))];
     const columns=[138,...dates.map(()=>(width-48-138)/dates.length)];
@@ -164,7 +171,7 @@ export function makeGradePdf(result){
       const rows=people.slice(j,j+peoplePerPage).map(person=>[
         {lines:[person.name,'Entregador']},
         ...dates.map(([,record],index)=>{
-          const cell=record.cells[person.name.trim().toLocaleLowerCase('pt-BR')];
+          const cell=record?.cells[person.name.trim().toLocaleLowerCase('pt-BR')];
           if(!cell)return {text:'—',color:colors[index]};
           if(cell.code!=='T')return {text:rowText(cell,record.holiday),color:cell.code==='FC'?'0.89 0.84 0.97':colors[index]};
           const blocks=motorcycleBlocks(cell);
@@ -182,7 +189,7 @@ export function makeGradePdf(result){
         })
       ]);
       streams.push(tablePage('Entregadores Crateús · Grade',
-        shortDate(dates[0][0])+' a '+shortDate(dates.at(-1)[0]),width,height,columns,headers,rows,rowHeight));
+        'Dom '+shortDate(dates[0][0])+' a Sáb '+shortDate(dates.at(-1)[0])+(dates.some(([,record])=>!record)?' · Cinza: fora do período':''),width,height,columns,headers,rows,rowHeight));
     }
   }
   return assemblePdf(streams,width,height);
