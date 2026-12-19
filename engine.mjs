@@ -53,7 +53,7 @@ export function markedHolidaysFor(start,end,overrides={},selectedOnly=false){
   return Object.fromEntries(Object.entries(overrides).filter(([day,holiday])=>holiday&&day>=start&&day<=end).sort());
 }
 const weekend=day=>[0,6].includes(dow(day));
-const oneWeekendRest=(day,holiday)=>!holiday&&weekend(day);
+const oneWeekendRest=(day,holiday,holidayWeeks)=>!holiday&&weekend(day)&&!holidayWeeks.has(weekNumber(day));
 const maximumStaff=(day,holiday)=>holiday?.open===false?0:holiday?4:weekend(day)?6:5;
 export function hoursForDate(day,holiday){
   const targets=weekend(day)?[4,5,6]:[4,5];
@@ -96,7 +96,7 @@ export function coverageGaps(slots, base) {
 }
 const weekly=(code,day)=>code==='F'||code==='FA'||(code==='FH'&&dow(day)===0);
 const priority = (state,day)=>{const earliest=date(day,-30);return state.debts.find(h=>h<day&&h>=earliest);};
-export const rotationVersion=14;
+export const rotationVersion=15;
 const initial=()=>({work:0,rest:0,holidayRest:false,sundays:0,holidays:0,regular:0,mask:0,priorMask:0,debts:[],weekKnown:0,exempt:0});
 function advance(s,code,day,h,source,strict=true) {
   const weekday=dow(day), regular=weekly(code,day);
@@ -246,6 +246,11 @@ export function generate(config,history={}) {
   if(keys.includes('')||new Set(keys).size!==keys.length)throw Error('Informe nomes distintos para os entregadores.');
   for(const p of people)for(const [from,to] of [[p.vStart,p.vEnd],[p.aStart,p.aEnd]])if(to&&(!from||to<from))throw Error(`${p.name}: revise as datas de ausência.`);
   const hDays=markedHolidaysFor(start,end,overrides,config.selectedHolidaysOnly);
+  // A holiday affects both weekend days of the same Sunday–Saturday week,
+  // including when only part of that week is in the requested period.
+  const holidayWeeks=new Set(Object.keys(markedHolidaysFor(date(start,-dow(start)),date(end,6-dow(end)),overrides,config.selectedHolidaysOnly)).map(weekNumber));
+  const relaxedWeekend=day=>weekend(day)&&holidayWeeks.has(weekNumber(day));
+  const weekendOffLimit=Math.max(1,people.length-4);
   for(const person of people) for(const day of (person.pendingOff||'').split(/[\s,;]+/).filter(Boolean)){
     if(!validDate(day))throw Error(`${person.name}: data inválida na folga pendente.`);
     if(day<start||day>end)continue;
@@ -291,12 +296,13 @@ export function generate(config,history={}) {
   let beam=[{states:seed,score:0,shortage:0,missed:0,weekdayExcess:0,consecutiveOff:0,compWait:0,parent:null}];
   for(const day of days(start,end)){
     const weekday=dow(day),h=hDays[day],closed=h?.open===false,cap=maximumStaff(day,h);
-    const weekendRule=oneWeekendRest(day,h);
-    const minDailyOff=weekendRule?1:minWeekdayOff;
+    const weekendRule=oneWeekendRest(day,h,holidayWeeks);
+    const holidayWeekend=!h&&relaxedWeekend(day);
+    const minDailyOff=weekendRule||holidayWeekend?1:minWeekdayOff;
     const old=keys.map(key=>history[day]?.cells[key]);
     const debtDeadline=date(day,-30);
     const fixed=people.map(p=>forced(p,day));
-    const maxDailyOff=weekendRule?1:maxWeekdayOff+fixed.filter(code=>code==='FP').length;
+    const maxDailyOff=weekendRule?1:holidayWeekend?weekendOffLimit:maxWeekdayOff+fixed.filter(code=>code==='FP').length;
     const fixedHours=requests.get(day)??[];
     const requested=fixedHours.filter(Boolean);
     const compatibleTargets=new Set([4,5,6].filter(target=>target<=cap&&fitsHours(templateFor(h,target),requested)));
@@ -320,10 +326,10 @@ export function generate(config,history={}) {
       }
       const available=people.filter((_,i)=>!fixed[i]).length;
       const eligible=people.filter((p,i)=>!p.temp&&!fixed[i]).length;
-      const limit=oneWeekendRest(d,holiday)?1:maxWeekdayOff;
+      const weekendLimit=oneWeekendRest(d,holiday,holidayWeeks)||relaxedWeekend(d);
+      const limit=oneWeekendRest(d,holiday,holidayWeeks)?1:relaxedWeekend(d)?weekendOffLimit:maxWeekdayOff;
       const pending=fixed.filter(code=>code==='FP').length;
-      const weekend=oneWeekendRest(d,holiday);
-      const additional=Math.max(0,Math.min(eligible,available-4+(weekend?0:pending),limit-forcedOff-(weekend?pending:0)));
+      const additional=Math.max(0,Math.min(eligible,available-4+(weekendLimit?0:pending),limit-forcedOff-(weekendLimit?pending:0)));
       const regular=forcedOff+additional;
       capacity.regular+=regular;
       capacity.preferred+=dayOfWeek===6?regular:Math.max(forcedOff,Math.min(2,regular));
@@ -352,7 +358,7 @@ export function generate(config,history={}) {
           }
           return;
         }
-        if(contractors>regularOff||(!closed&&scheduledOff<minDailyOff))return;
+        if(contractors>regularOff||(!closed&&scheduledOff<minDailyOff)||(holidayWeekend&&workers<4))return;
         const target=closed?0:cap===4?4:Math.max(4,workers);
         if(requested.length&&(!compatibleTargets.has(target)||requested.length>workers))return;
         const states=people.map((p,j)=>{
@@ -360,7 +366,7 @@ export function generate(config,history={}) {
           if(!p.temp)return advance(s,code,day,h,code==='FC'?priority(s,day):undefined);
           return weekday===0?{...s,sundays:code==='T'?s.sundays+1:0}:s;
         });
-        let score=node.score+contractors*3;
+        let score=node.score+contractors*3+(holidayWeekend?Math.max(0,scheduledOff-1):0);
         const shortage=node.shortage+target-workers;
         const weekdayExcess=node.weekdayExcess+(weekday>0&&weekday<6?Math.max(0,scheduledOff-2):0);
         let missed=node.missed,consecutiveOff=node.consecutiveOff,compWait=node.compWait,tomorrowShortage=0,regularNeeded=0;

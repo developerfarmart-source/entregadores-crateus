@@ -1,4 +1,4 @@
-import {templates,br,date,dow,holidaysFor,markedHolidaysFor,hoursForDate,rotationVersion,validDate} from './engine.mjs?v=folga-pendente';
+import {templates,br,date,dow,holidaysFor,markedHolidaysFor,hoursForDate,rotationVersion,validDate} from './engine.mjs?v=fim-semana-feriado-v1';
 import {cellText,exportCSV,importCSV,mergeRecords} from './csv.mjs?v=folga-pendente';
 import {makeDocx} from './docx.mjs';
 import {makeSchedulePdf,makeGradePdf,makeCoveragePdf} from './pdf.mjs?v=folga-pendente';
@@ -313,7 +313,7 @@ config.onsubmit=event=>{
   event.preventDefault();
   const t=schedule,snapshot=structuredClone(t.settings),input=signature(snapshot);
   if(t.result?.rotationVersion===rotationVersion&&t.result.input===input&&t.result.historyInput===signature(t.history)){message('A escala salva já corresponde a esta configuração.');return;}
-  worker=new Worker('./worker.mjs?v=folga-pendente',{type:'module'});
+  worker=new Worker('./worker.mjs?v=fim-semana-feriado-v1',{type:'module'});
   $('busy').showModal();
   const complete=data=>{
     stop();
