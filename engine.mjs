@@ -96,7 +96,7 @@ export function coverageGaps(slots, base) {
 }
 const weekly=(code,day)=>code==='F'||code==='FA'||(code==='FH'&&dow(day)===0);
 const priority = (state,day)=>{const earliest=date(day,-30);return state.debts.find(h=>h<day&&h>=earliest);};
-export const rotationVersion=15;
+export const rotationVersion=16;
 const initial=()=>({work:0,rest:0,holidayRest:false,sundays:0,holidays:0,regular:0,mask:0,priorMask:0,debts:[],weekKnown:0,exempt:0});
 function advance(s,code,day,h,source,strict=true) {
   const weekday=dow(day), regular=weekly(code,day);
@@ -289,7 +289,7 @@ export function generate(config,history={}) {
     const weekday=dow(day);
     const raw=absence?[absence]:h?.open===false?[p.temp?'N':'FH']:p.temp?['N',...(weekday===0&&s.sundays>=3?[]:['T'])]:[
       ...(weekday===0&&allSundays?[]:['T']),
-      ...(h?['FH']:noOff.includes(weekday)?[]:['F',...(priority(s,day)?['FC']:[])])
+      ...(h?['FH']:noOff.includes(weekday)?[]:['F',...(weekday!==0&&priority(s,day)?['FC']:[])])
     ];
     return raw.filter(code=>(!requests.get(day)?.[i]||code==='T')&&(p.temp||advance(s,code,day,h,code==='FC'?priority(s,day):undefined)));
   };
